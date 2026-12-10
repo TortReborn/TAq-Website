@@ -56,7 +56,8 @@ export default function RecentSnipes({ onJump }: { onJump: (snipe: RecentSnipe) 
             <li key={`${snipe.territory}:${snipe.capturedAt}:${snipe.attacker}`}>
               <button type="button" className="map-snipe" onClick={() => onJump(snipe)}>
                 <strong>{snipe.territory}</strong>
-                <span>{snipe.attacker} took it from {snipe.defender}</span>
+                <span>Attacker: {snipe.attackerPrefix || snipe.attacker}</span>
+                <span>Defender: {snipe.defenderPrefix || snipe.defender}</span>
                 <span className="map-snipe-details">
                   <span>{snipe.connectionsHeld}/{snipe.connectionsTotal} conns{isDrysnipe(snipe) && ' Drysnipe'}</span>
                   <time dateTime={snipe.capturedAt}>{captureTime.format(new Date(snipe.capturedAt))}</time>
