@@ -34,9 +34,9 @@ export function captureConsole(page: Page): ConsoleCapture {
   return capture;
 }
 
-/** Navigate to /map with a clean slate (no persisted viewport/mode/caches). */
+/** Navigate to /map with a clean slate. */
 export async function gotoMapFresh(page: Page): Promise<void> {
-  await page.goto('/map');
+  await page.goto('/map?renderer=svg');
   // Clear map-related persistence written by any earlier navigation, then
   // reload so the page boots from defaults (live mode, fitted viewport).
   // The history-tour flag is re-set so the first-visit tour overlay doesn't
@@ -45,12 +45,9 @@ export async function gotoMapFresh(page: Page): Promise<void> {
     localStorage.clear();
     sessionStorage.clear();
     localStorage.setItem('map_history_tour_complete', 'true');
-    return new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase('map-history-cache');
-      req.onsuccess = req.onerror = req.onblocked = () => resolve();
-    });
+    localStorage.setItem('map-debug', '1');
   });
-  await page.goto('/map');
+  await page.goto('/map?renderer=svg');
 }
 
 /** Wait until live-mode territory overlays are rendered on the map. */

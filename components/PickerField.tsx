@@ -5,6 +5,7 @@ import { Calendar, Clock } from "lucide-react";
 
 interface PickerFieldProps {
   type: 'date' | 'time';
+  label?: string;
   value?: string;
   defaultValue?: string;
   min?: string;
@@ -24,6 +25,7 @@ interface PickerFieldProps {
  */
 export default function PickerField({
   type,
+  label,
   value,
   defaultValue,
   min,
@@ -64,6 +66,7 @@ export default function PickerField({
       <input
         ref={inputRef}
         type={type}
+        aria-label={label}
         className="picker-field-input"
         value={value}
         defaultValue={defaultValue}

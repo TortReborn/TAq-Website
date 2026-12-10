@@ -1,0 +1,5 @@
+guild-headquarters.png is the unmodified Wynntils v4.2.19 guild headquarters
+texture, distributed under LGPL-3.0. Copyright Wynntils contributors.
+https://github.com/Wynntils/Wynntils/blob/v4.2.19/common/src/main/resources/assets/wynntils/textures/icons/map/guild_headquarters.png
+
+Production icons are from The Aquarium's Verge Mod.

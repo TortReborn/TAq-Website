@@ -34,11 +34,7 @@ test.describe('map page — live tab', () => {
         message: 'live territory poll timing log should appear',
       })
       .toBe(true);
-    await expect
-      .poll(() => consoleCapture.logs.some((l) => l.includes('[map:bounds] history bounds ready')), {
-        message: 'bounds log should appear (prefetched even in live mode)',
-      })
-      .toBe(true);
+    expect(consoleCapture.logs.some(l => l.includes('[map:bounds]'))).toBe(false);
   });
 
   test('core API endpoints respond OK with expected shapes', async ({ page }) => {

@@ -53,6 +53,20 @@ describe('buildExchangeStore', () => {
 });
 
 describe('buildSnapshotAt', () => {
+  it('uses the owner at the requested cell boundary before its first exchange', () => {
+    const chunk = rangedChunk(['Detlas'], [[T0 + HOUR, 0, 2]], [[0, 1]], T0 + HOUR, T0 + HOUR);
+    const store = buildExchangeStoreFromRanged(chunk, T0 * 1000);
+    expect(buildSnapshotAt(store, new Date(T0 * 1000))?.territories.DET?.n).toBe('GuildA');
+    expect(buildSnapshotAt(store, new Date((T0 + HOUR) * 1000))?.territories.DET?.n).toBe('GuildB');
+  });
+
+  it('does not backfill new territories from a late cell as if it were the start of the archive', () => {
+    const chunk = rangedChunk(['Detlas'], [[T0 + HOUR, 0, 1]], [], T0 + HOUR, T0 + HOUR);
+    const store = buildExchangeStoreFromRanged(chunk, T0 * 1000);
+    const recordedFrom = Date.UTC(2018, 0, 3) / 1000;
+    expect(buildSnapshotAt(store, new Date(T0 * 1000), undefined, recordedFrom)).toBeNull();
+  });
+
   it('reconstructs ownership at a timestamp from ranged data', () => {
     const chunk = rangedChunk(
       ['Detlas', 'Ragni'],
@@ -126,6 +140,21 @@ describe('mergeExchangeStores', () => {
     expect(late?.territories[toAbbrev('Ragni')]).toEqual({ g: 'GDB', n: 'GuildB' });
     expect(late?.territories[toAbbrev('Detlas')]).toEqual({ g: 'GDB', n: 'GuildB' });
     expect(late?.territories[toAbbrev('Detlas Suburbs')]).toEqual({ g: 'GDA', n: 'GuildA' });
+  });
+
+  it('preserves ownership order at equal timestamps and reuses untouched event histories', () => {
+    const store = buildExchangeStoreFromRanged(rangedChunk(
+      ['Detlas', 'Ragni'], [[T0 + HOUR, 0, 1]], [[0, 2], [1, 1]], T0, T0 + 2 * HOUR,
+    ));
+    const olderAndOverlapping = rangedChunk(
+      ['Detlas'], [[T0 - HOUR, 0, 1], [T0 + HOUR, 0, 2]], [], T0 - 2 * HOUR, T0 + HOUR,
+    );
+    const merged = mergeExchangeStores(store, olderAndOverlapping);
+
+    expect(merged).toEqual(buildExchangeStore(merged.data));
+    expect(merged.territoryEvents[1]).toBe(store.territoryEvents[1]);
+    expect(merged.territoryEvents[0].slice(-2)).toEqual([[T0 + HOUR, 1], [T0 + HOUR, 2]]);
+    expect(merged.territoryEvents[0].at(-2)).toBe(store.territoryEvents[0].at(-1));
   });
 
   it('matches a store built from the equivalent combined data', () => {

@@ -64,13 +64,16 @@ test.describe('map page — history tab', () => {
       })
       .toBe(true);
     await expect
+      .poll(() => consoleCapture.logs.some((l) => l.includes('[map:snapshot] GET /api/map-history/snapshot')))
+      .toBe(true);
+    await expect
       .poll(() => consoleCapture.logs.some((l) => l.includes('[map:events] GET /api/map-history/events')), {
         timeout: 30_000,
         message: 'events chunk timing log should appear',
       })
       .toBe(true);
     await expect
-      .poll(() => consoleCapture.logs.some((l) => l.includes('[map:store] merge event chunk into store')), {
+      .poll(() => consoleCapture.logs.some((l) => l.includes('[map:store] index history cell')), {
         timeout: 30_000,
         message: 'store merge timing log should appear',
       })
@@ -140,6 +143,7 @@ test.describe('map page — history tab', () => {
     await gotoMapFresh(page);
     await waitForLiveTerritories(page);
     await switchToHistory(page);
+    await page.getByRole('combobox', { name: 'History range' }).selectOption('all');
 
     const track = page.locator('[data-timeline-track]');
     await expect(track).toBeVisible();
@@ -171,6 +175,7 @@ test.describe('map page — history tab', () => {
     await gotoMapFresh(page);
     await waitForLiveTerritories(page);
     await switchToHistory(page);
+    await page.getByRole('combobox', { name: 'History range' }).selectOption('all');
 
     const track = page.locator('[data-timeline-track]');
     const box = (await track.boundingBox())!;

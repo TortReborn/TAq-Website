@@ -111,6 +111,7 @@ interface HistoryTimelineProps {
   // Season zoom is controlled by the parent when these are provided, so the
   // panel's season selector and the track's right-click zoom share one state
   seasonZoom?: SeasonZoom | null;
+  presetRange?: Pick<SeasonZoom, 'start' | 'end'>;
   onSeasonZoomChange?: (zoom: SeasonZoom | null) => void;
   /** Chronicle events — markers on the track, click jumps to the event start */
   eventMarkers?: TimelineEventMarker[];
@@ -128,6 +129,7 @@ function HistoryTimeline({
   hideCurrentTime,
   seasons,
   seasonZoom: seasonZoomProp,
+  presetRange,
   onSeasonZoomChange,
   eventMarkers,
   allianceSpans,
@@ -149,16 +151,17 @@ function HistoryTimeline({
   const setSeasonZoom = onSeasonZoomChange ?? setInternalZoom;
 
   const earliest = useMemo(
-    () => (seasonZoom ? new Date(Math.max(earliestProp.getTime(), seasonZoom.start.getTime())) : earliestProp),
-    [seasonZoom, earliestProp]
+    () => seasonZoom ? new Date(Math.max(earliestProp.getTime(), seasonZoom.start.getTime())) : presetRange?.start ?? earliestProp,
+    [seasonZoom, presetRange, earliestProp],
   );
   const latest = useMemo(
-    () => (seasonZoom ? new Date(Math.min(latestProp.getTime(), seasonZoom.end.getTime())) : latestProp),
-    [seasonZoom, latestProp]
+    () => seasonZoom ? new Date(Math.min(latestProp.getTime(), seasonZoom.end.getTime())) : presetRange?.end ?? latestProp,
+    [seasonZoom, presetRange, latestProp],
   );
 
   // Calculate the total range in milliseconds
   const totalRange = latest.getTime() - earliest.getTime();
+  const formatRangeBoundary = totalRange <= 48 * 60 * 60 * 1000 ? formatDateTime : formatDate;
 
   // Precompute season-period positions as percentages, clipped to the visible range
   const seasonRegions = useMemo(() => {
@@ -917,7 +920,7 @@ function HistoryTimeline({
           marginBottom: '0.25rem',
           whiteSpace: 'nowrap',
         }}>
-          {formatDate(earliest)}
+          {formatRangeBoundary(earliest)}
         </div>
 
         {/* Ribbon + track row */}
@@ -931,6 +934,8 @@ function HistoryTimeline({
           <div
             ref={hitboxRef}
             data-timeline-track
+            data-range-start={earliest.toISOString()}
+            data-range-end={latest.toISOString()}
             onMouseDown={handleMouseDown}
             onMouseMove={handleTrackHover}
             onMouseLeave={handleTrackLeave}
@@ -1013,7 +1018,7 @@ function HistoryTimeline({
           marginTop: '0.25rem',
           whiteSpace: 'nowrap',
         }}>
-          {formatDate(latest)}
+          {formatRangeBoundary(latest)}
         </div>
       </div>
     );
@@ -1045,8 +1050,8 @@ function HistoryTimeline({
         fontSize: '0.75rem',
         color: 'var(--text-secondary)',
       }}>
-        <span>{formatDate(earliest)}</span>
-        <span>{formatDate(latest)}</span>
+        <span>{formatRangeBoundary(earliest)}</span>
+        <span>{formatRangeBoundary(latest)}</span>
       </div>
 
       {/* Season ribbon + timeline track — one shared hitbox: left-click scrubs,
@@ -1054,6 +1059,8 @@ function HistoryTimeline({
       <div
         ref={hitboxRef}
         data-timeline-track
+        data-range-start={earliest.toISOString()}
+        data-range-end={latest.toISOString()}
         onMouseDown={handleMouseDown}
         onMouseMove={handleTrackHover}
         onMouseLeave={handleTrackLeave}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useMemo, startTransition } from "react";
 import { Globe, Home, Plus, Minus, Flag, Settings, BookOpen } from "lucide-react";
 import { loadTerritories, Territory, coordToPixel } from "@/lib/utils";
 import TerritoryOverlay from "@/components/TerritoryOverlay";
 import LandViewOverlay from "@/components/LandViewOverlay";
 import TerritoryInfoPanel from "@/components/TerritoryInfoPanel";
+import TerritorySearch from "@/components/TerritorySearch";
 import TerritoryHoverPanel from "@/components/TerritoryHoverPanel";
 import TradeRoutesOverlay from "@/components/TradeRoutesOverlay";
 import GuildTerritoryCount from "@/components/GuildTerritoryCount";
@@ -20,6 +21,7 @@ const MapHistoryControls = dynamic(() => import("@/components/MapHistoryControls
 const FactionPanel = dynamic(() => import("@/components/FactionPanel"), { ssr: false });
 const ChroniclePanel = dynamic(() => import("@/components/ChroniclePanel"), { ssr: false });
 const ConflictFinder = dynamic(() => import("@/components/ConflictFinder"), { ssr: false });
+const PixiMap = dynamic(() => import("@/components/PixiMap"), { ssr: false });
 import OnboardingTour from "@/components/OnboardingTour";
 import WarStateBanner from "@/components/WarStateBanner";
 import { useOnboardingTour } from "@/hooks/useOnboardingTour";
@@ -27,26 +29,25 @@ import MAP_TOUR_STEPS from "@/lib/map-tour-steps";
 import { TerritoryVerboseData, TerritoryExternalsData } from "@/lib/connection-calculator";
 import { useTerritoryPrecomputation } from "@/hooks/useTerritoryPrecomputation";
 import { useSeasons } from "@/hooks/useSeasons";
-import {
-  HistoryBounds,
-  expandSnapshot,
-  ParsedSnapshot,
-  ExchangeStore,
-  buildExchangeStore,
-  buildSnapshotAt,
-  RangedExchangeEventData,
-  buildExchangeStoreFromRanged,
-  combineRangedEventData,
-  mergeExchangeStores,
-  InitialOwnerMap,
-  buildInitialOwnerMap,
-} from "@/lib/history-data";
-import { loadCachedHistory, saveHistoryCache, clearHistoryCache } from "@/lib/history-cache";
+import { buildInitialOwnerMap, buildSnapshotAt, expandSnapshot } from "@/lib/history-data";
+import { HISTORY_CELL_MS, historyCellStart, useMapHistoryData } from "@/hooks/useMapHistoryData";
 import { shouldRenderTerritory } from "@/lib/retired-territories";
-import { isReconstructed, reconstructAt } from "@/lib/reconstruction";
+import { isReconstructed, reconstructAt, RECONSTRUCTION_END } from "@/lib/reconstruction";
 import { ROL_UPDATE_CUTOFF_MS } from "@/lib/territory-abbreviations";
 import { mapLog, mapError, mapTime, timedFetch } from "@/lib/map-logger";
 import { fetchVerboseData } from "@/lib/verbose-data-client";
+import { computeLandViewClusters } from "@/lib/territoryComputation";
+import type { PaintPixiMap } from "@/lib/pixi-map-scene";
+
+const MAP_NATIVE_WIDTH = 4262;
+const MAP_NATIVE_HEIGHT = 6644;
+const STEP_MS = 10 * 60 * 1000;
+const EMPTY_TERRITORIES: Record<string, Territory> = {};
+
+type MapPoint = { x: number; y: number };
+type MapBounds = { left: number; top: number; right: number; bottom: number };
+type WheelZoom = { anchor: MapPoint; targetScale: number; lastFrame: number };
+type PixiJump = { from: MapPoint; to: MapPoint; fromZoom: number; toZoom: number; start: number };
 
 // ---------------------------------------------------------------------------
 // Old Realm of Light underlay (history mode, pre-Jan-2021 only).
@@ -68,12 +69,23 @@ const NEW_ROL_COVER_RECT = (() => {
   const [x2, y2] = coordToPixel([-1560, -5620]);
   return { left: Math.min(x1, x2), top: Math.min(y1, y2), width: Math.abs(x2 - x1), height: Math.abs(y2 - y1) };
 })();
+const OLD_REALM = { cover: NEW_ROL_COVER_RECT, art: OLD_ROL_ART_RECT };
 
-// Native pixel size of /images/map/fruma_map.*.webp. Known up front so the
-// low-res placeholder and the initial fit/center don't have to wait for the
-// multi-MB full-resolution image to download.
-const MAP_NATIVE_WIDTH = 4262;
-const MAP_NATIVE_HEIGHT = 6644;
+function fitMap(width: number, height: number) {
+  const scale = Math.min(width / MAP_NATIVE_WIDTH, height / MAP_NATIVE_HEIGHT);
+  return {
+    scale,
+    position: { x: (width - MAP_NATIVE_WIDTH * scale) / 2, y: (height - MAP_NATIVE_HEIGHT * scale) / 2 },
+  };
+}
+
+function zoomAroundPoint(position: MapPoint, anchor: MapPoint, scaleChange: number): MapPoint {
+  return {
+    x: anchor.x - (anchor.x - position.x) * scaleChange,
+    y: anchor.y - (anchor.y - position.y) * scaleChange,
+  };
+}
+
 
 /**
  * Merge fresh territory data into the previous record, reusing the previous
@@ -148,27 +160,126 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     };
   }, []);
   const [scale, setScale] = useState(1);
-  const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [lastPanPoint, setLastPanPoint] = useState({ x: 0, y: 0 });
 
-  // Latest transform lives in refs; state is flushed at most once per animation
-  // frame so pan/zoom doesn't re-render the tree once per raw input event.
   const scaleRef = useRef(1);
   const positionRef = useRef({ x: 0, y: 0 });
+  const cameraRef = useRef<HTMLDivElement>(null);
+  const mapImageRef = useRef<HTMLImageElement>(null);
+  const oldRealmImageRef = useRef<HTMLImageElement>(null);
+  const cameraSizeRef = useRef({ width: 0, height: 0 });
+  const pixiPaintRef = useRef<PaintPixiMap | null>(null);
+  const pixiJumpRef = useRef<PixiJump | null>(null);
+  const [pixiEnabled, setPixiEnabled] = useState(false);
+  const [pixiReady, setPixiReady] = useState(false);
+  const labelScaleRef = useRef(1);
+  const renderBoundsRef = useRef<MapBounds | null>(null);
+  const [renderBounds, setRenderBounds] = useState<MapBounds | null>(null);
+  const wheelZoomRef = useRef<WheelZoom | null>(null);
   const transformRafRef = useRef<number | null>(null);
-  const applyTransform = useCallback((pos: { x: number; y: number } | null, scl: number | null) => {
+  const saveTransformRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setPixiEnabled(new URLSearchParams(window.location.search).get('renderer') !== 'svg');
+  }, []);
+
+  const getMapView = useCallback(() => ({
+    ...positionRef.current, ...cameraSizeRef.current, zoom: scaleRef.current,
+  }), []);
+
+  const queueTransform = useCallback(function queueTransform() {
+    if (transformRafRef.current !== null) return;
+    transformRafRef.current = requestAnimationFrame(time => {
+      transformRafRef.current = null;
+      const camera = cameraRef.current;
+      if (!camera) return;
+      const wheel = wheelZoomRef.current;
+      if (wheel) {
+        const previousScale = scaleRef.current;
+        const elapsed = Math.max(1, time - wheel.lastFrame);
+        wheel.lastFrame = time;
+        const remaining = (wheel.targetScale - previousScale) * Math.exp(-elapsed / 30);
+        const settled = Math.abs(remaining) < previousScale * 0.001;
+        const zoom = settled ? wheel.targetScale : wheel.targetScale - remaining;
+        positionRef.current = zoomAroundPoint(positionRef.current, wheel.anchor, zoom / previousScale);
+        scaleRef.current = zoom;
+        if (settled) wheelZoomRef.current = null;
+      }
+      const jump = pixiJumpRef.current;
+      if (jump) {
+        const progress = Math.max(0, Math.min(1, (time - jump.start) / 800));
+        const ease = 1 - (1 - progress) ** 3;
+        positionRef.current = {
+          x: jump.from.x + (jump.to.x - jump.from.x) * ease,
+          y: jump.from.y + (jump.to.y - jump.from.y) * ease,
+        };
+        scaleRef.current = jump.fromZoom + (jump.toZoom - jump.fromZoom) * ease;
+        if (progress === 1) pixiJumpRef.current = null;
+      }
+
+      const view = getMapView();
+      if (pixiPaintRef.current) pixiPaintRef.current(view);
+      else updateSvgCamera(camera, view);
+
+      if (saveTransformRef.current) clearTimeout(saveTransformRef.current);
+      if (wheelZoomRef.current || pixiJumpRef.current) {
+        saveTransformRef.current = null;
+        queueTransform();
+        return;
+      }
+      saveTransformRef.current = setTimeout(() => {
+        localStorage.setItem('map-position', JSON.stringify(positionRef.current));
+        localStorage.setItem('map-scale', scaleRef.current.toString());
+        saveTransformRef.current = null;
+      }, 300);
+    });
+
+    function updateSvgCamera(camera: HTMLDivElement, { x, y, zoom, width, height }: ReturnType<typeof getMapView>) {
+      const firstTransform = camera.style.visibility !== 'visible';
+      camera.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+      camera.style.visibility = 'visible';
+
+      // Avoid reconciling all visible SVG labels for each interpolated frame.
+      if (labelScaleRef.current !== zoom && (!wheelZoomRef.current ||
+          Math.abs(zoom / labelScaleRef.current - 1) >= 0.12)) {
+        labelScaleRef.current = zoom;
+        if (firstTransform) setScale(zoom);
+        else startTransition(() => setScale(zoom));
+      }
+      const left = -x / zoom;
+      const top = -y / zoom;
+      const right = left + width / zoom;
+      const bottom = top + height / zoom;
+      const previous = renderBoundsRef.current;
+      if (!previous || left < previous.left || top < previous.top ||
+          right > previous.right || bottom > previous.bottom ||
+          previous.right - previous.left > 2.5 * width / zoom + 200) {
+        const padX = Math.max(100, width / (4 * zoom));
+        const padY = Math.max(100, height / (4 * zoom));
+        const bounds = { left: left - padX, top: top - padY, right: right + padX, bottom: bottom + padY };
+        renderBoundsRef.current = bounds;
+        setRenderBounds(bounds);
+      }
+
+    }
+  }, [getMapView]);
+
+  const handlePixiRenderer = useCallback((paint: PaintPixiMap | null) => {
+    pixiPaintRef.current = paint;
+    setPixiReady(!!paint);
+    queueTransform();
+  }, [queueTransform]);
+
+  const applyTransform = useCallback((pos: MapPoint | null, scl: number | null) => {
+    wheelZoomRef.current = null;
+    pixiJumpRef.current = null;
     if (pos) positionRef.current = pos;
     if (scl !== null) scaleRef.current = scl;
-    if (transformRafRef.current === null) {
-      transformRafRef.current = requestAnimationFrame(() => {
-        transformRafRef.current = null;
-        setPosition(positionRef.current);
-        setScale(scaleRef.current);
-      });
-    }
-  }, []);
+    queueTransform();
+  }, [queueTransform]);
+
   useEffect(() => () => {
     if (transformRafRef.current !== null) {
       cancelAnimationFrame(transformRafRef.current);
@@ -178,23 +289,28 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       // and region-jump silently stops updating.
       transformRafRef.current = null;
     }
+    if (saveTransformRef.current) clearTimeout(saveTransformRef.current);
+    wheelZoomRef.current = null;
+    pixiJumpRef.current = null;
     if (animTimeoutRef.current) {
       clearTimeout(animTimeoutRef.current);
       animTimeoutRef.current = null;
     }
   }, []);
 
-  // ── Animated transforms (region/guild zoom, reset view) ────────────────
-  // One tracked timeout for the whole animation lifecycle. Each animated jump
-  // previously scheduled its own untracked setTimeout(…, 2000) against a 0.8s
-  // transition, so a second jump within that window let the FIRST timeout turn
-  // the transition off mid-flight — the map snapped to its target instantly or
-  // partway through the motion. The oversized window also left the transition
-  // active long after the motion ended, so panning/zooming right after a jump
-  // rubber-banded and then snapped.
   const animTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const startAnimatedTransform = useCallback((pos: { x: number; y: number }, scl: number) => {
+    if (pixiPaintRef.current) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        applyTransform(pos, scl);
+        return;
+      }
+      wheelZoomRef.current = null;
+      pixiJumpRef.current = { from: positionRef.current, to: pos, fromZoom: scaleRef.current, toZoom: scl, start: performance.now() };
+      queueTransform();
+      return;
+    }
     if (animTimeoutRef.current) clearTimeout(animTimeoutRef.current);
     setIsAnimating(true);
     applyTransform(pos, scl);
@@ -203,22 +319,29 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     animTimeoutRef.current = setTimeout(() => {
       setIsAnimating(false);
       animTimeoutRef.current = null;
+      applyTransform(null, null);
     }, 850);
-  }, [applyTransform]);
+  }, [applyTransform, queueTransform]);
 
-  // Direct user input takes over immediately: kill the transition so pans and
-  // wheel zooms track the pointer 1:1 instead of easing toward it
   const cancelAnimation = useCallback(() => {
-    if (animTimeoutRef.current) {
-      clearTimeout(animTimeoutRef.current);
-      animTimeoutRef.current = null;
+    pixiJumpRef.current = null;
+    if (animTimeoutRef.current === null) return;
+    clearTimeout(animTimeoutRef.current);
+    animTimeoutRef.current = null;
+    const camera = cameraRef.current;
+    if (camera && !pixiPaintRef.current) {
+      const transform = getComputedStyle(camera).transform;
+      const matrix = new DOMMatrixReadOnly(transform === 'none' ? undefined : transform);
+      scaleRef.current = matrix.a;
+      positionRef.current = { x: matrix.e, y: matrix.f };
+      camera.classList.remove('map-camera-animated');
+      camera.style.transform = transform;
     }
     setIsAnimating(false);
   }, []);
-  const [mapDimensions, setMapDimensions] = useState({ width: MAP_NATIVE_WIDTH, height: MAP_NATIVE_HEIGHT });
-  const [fullMapLoaded, setFullMapLoaded] = useState(false);
-  const [selectedTerritory, setSelectedTerritory] = useState<{ name: string; territory: Territory } | null>(null);
-  const [hoveredTerritory, setHoveredTerritory] = useState<{ name: string; territory: Territory } | null>(null);
+  const [selectedTerritoryName, setSelectedTerritoryName] = useState<string | null>(null);
+  const [hoveredTerritoryName, setHoveredTerritoryName] = useState<string | null>(null);
+  const tooltipAnchorRef = useRef<HTMLDivElement>(null);
   const [showTerritories, setShowTerritories] = useState(true);
   const [showTimeOutlines, setShowTimeOutlines] = useState(true);
   const [showLandView, setShowLandView] = useState(false);
@@ -238,7 +361,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const [isConflictFocused, setIsConflictFocused] = useState(false);
   const [factions, setFactions] = useState<Record<string, { name: string; color: string; guilds: string[] }>>({});
   const [territories, setTerritories] = useState<Record<string, Territory>>({});
-  const [isLoadingTerritories, setIsLoadingTerritories] = useState(true);
   const [guildColors, setGuildColors] = useState<Record<string, string>>({});
   const [verboseData, setVerboseData] = useState<Record<string, TerritoryVerboseData> | null>(null);
   const [externalsData, setExternalsData] = useState<TerritoryExternalsData | null>(null);
@@ -246,7 +368,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const [isAnimating, setIsAnimating] = useState(false);
   const [showRegionMenu, setShowRegionMenu] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const mapImageRef = useRef<HTMLImageElement>(null);
 
   // Container dimensions tracked as state so children get a stable object
   // (reading containerRef.current during render produced a new object per render)
@@ -257,6 +378,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     const update = () => {
       const width = el.clientWidth;
       const height = el.clientHeight;
+      cameraSizeRef.current = { width, height };
       setContainerSize(prev => (prev && prev.width === width && prev.height === height) ? prev : { width, height });
     };
     update();
@@ -267,24 +389,13 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
   // History mode state
   const [viewMode, setViewMode] = useState<'live' | 'history'>(initialMode ?? 'live');
+  const landView = viewMode === 'live' && showLandView;
 
-  // Guild seasons for history-timeline context. Fetched eagerly: the payload is
-  // tiny and server-cached for 1h, and fetching it up front takes one request
-  // out of the already-busy moment when the user switches to the history tab.
-  const seasons = useSeasons(true);
-  // Deep-linked start time (?t=YYYY-MM-DD, used by Chronicle timeline links):
-  // seed the history scrubber at UTC noon of that day, once, on mount. This
-  // runs in an effect, not the state initializer — the server renders without
-  // query params and an initializer that reads them breaks hydration.
+  const seasons = useSeasons(viewMode === 'history');
   const [historyTimestamp, setHistoryTimestamp] = useState<Date | null>(null);
-  useEffect(() => {
-    if (initialMode !== 'history') return;
-    const t = new URLSearchParams(window.location.search).get('t');
-    if (!t || !/^\d{4}-\d{2}-\d{2}$/.test(t)) return;
-    const ms = Date.parse(`${t}T12:00:00Z`);
-    if (!isNaN(ms)) setHistoryTimestamp(new Date(ms));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const historyTimestampRef = useRef<Date | null>(null);
+  const linkedHistoryDate = useRef<Date | null>(null);
+  const useSavedHistoryDate = useRef(true);
 
   // First-visit tour of the history view's controls (replayable via ? button)
   const tour = useOnboardingTour(viewMode === 'history', MAP_TOUR_STEPS, 'map_history_tour_complete');
@@ -327,35 +438,17 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     if (!showChronicle || !chronicleData) return [];
     return allianceTimelineSpans(chronicleData.alliances);
   }, [showChronicle, chronicleData]);
-  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
-  // Minutes of history per real second (see the playback effect)
   const [playbackSpeed, setPlaybackSpeed] = useState(10);
-  const [historyBounds, setHistoryBounds] = useState<HistoryBounds | null>(null);
-  const playbackIntervalRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Exchange store — incrementally populated from /api/map-history/events chunks.
-  // buildSnapshotAt(store, timestamp) reconstructs any snapshot in <1ms.
-  const exchangeStoreRef = useRef<ExchangeStore | null>(null);
-  const [storeVersion, setStoreVersion] = useState(0); // bumped when store changes to trigger useMemo
-  // In-flight full-timeline load (Conflict Finder) — deduped across calls
-  const fullLoadPromiseRef = useRef<Promise<ExchangeStore | null> | null>(null);
-  // Initial owner map — defenders from each territory's first exchange (backfill early data)
-  const initialOwnerMapRef = useRef<InitialOwnerMap | null>(null);
-
-  // Initial snapshot for instant first paint (before event store is ready)
-  const [initialSnapshot, setInitialSnapshot] = useState<ParsedSnapshot | null>(null);
-
-  // Refs for playback stability (avoid re-creating intervals)
-  const historyTimestampRef = useRef<Date | null>(null);
-
-  // Background fetching — tracks loaded event ranges
-  const eventRangesRef = useRef<Array<[number, number]>>([]); // [startMs, endMs][]
-  const [loadedRanges, setLoadedRanges] = useState<Array<[number, number]>>([]);
-  const bgAbortRef = useRef<AbortController | null>(null);
-  // True while the background gap-filling loop is running — lets loadEvents
-  // skip restarting it on every scrub tick
-  const bgActiveRef = useRef(false);
+  const {
+    range: historyRange, metadata: historyMetadata, snapshot: initialSnapshot, cells: historyCells,
+    archiveProgress, loadRange, loadMetadata, preloadSnapshot, loadCell, hasCell,
+    ensureExchangeData, reset: resetHistoryData,
+  } = useMapHistoryData();
+  const historyBounds = useMemo(
+    () => historyRange ? { ...historyRange, ...historyMetadata } : null,
+    [historyRange, historyMetadata],
+  );
 
   // All known guilds from guild_prefixes table (fetched once on mount)
   const [allKnownGuilds, setAllKnownGuilds] = useState<{ name: string; prefix: string }[]>([]);
@@ -388,8 +481,10 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     return Math.max(minScale, Math.min(213, value));
   }, []);
 
-  // Fetch all known guilds from guild_prefixes table (once on mount)
+  const guildListRequested = useRef(false);
   useEffect(() => {
+    if ((!showFactions && !showChronicle) || guildListRequested.current) return;
+    guildListRequested.current = true;
     fetch('/api/guilds/list')
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -402,7 +497,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
         }
       })
       .catch((err) => console.error('Failed to fetch guild list:', err));
-  }, []);
+  }, [showFactions, showChronicle]);
 
   // Load cached position and scale from localStorage
   useEffect(() => {
@@ -411,82 +506,28 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     const cachedShowTerritories = localStorage.getItem('mapShowTerritories');
     const cachedShowTimeOutlines = localStorage.getItem('mapShowTimeOutlines');
 
-    if (cachedPosition) {
+    const { width, height } = cameraSizeRef.current;
+    const fitted = fitMap(width, height);
+    minScaleRef.current = fitted.scale || minScaleRef.current;
+    let position = fitted.position;
+    let zoom = fitted.scale || minScaleRef.current;
+    if (cachedPosition && cachedScale) {
       try {
         const parsed = JSON.parse(cachedPosition);
-        applyTransform(parsed, null);
+        const savedZoom = Number(cachedScale);
+        if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y) &&
+            Number.isFinite(savedZoom) && savedZoom >= minScaleRef.current) {
+          position = parsed;
+          zoom = savedZoom;
+        }
       } catch (error) {
         console.error('Failed to parse cached position:', error);
       }
     }
-
-    if (cachedScale) {
-      try {
-        const parsed = parseFloat(cachedScale);
-        if (!isNaN(parsed)) {
-          applyTransform(null, clampScale(parsed));
-        }
-      } catch (error) {
-        console.error('Failed to parse cached scale:', error);
-      }
-    }
-
-    // Load map settings
-    if (cachedShowTerritories !== null) {
-      setShowTerritories(cachedShowTerritories === 'true');
-    }
-    if (cachedShowTimeOutlines !== null) {
-      setShowTimeOutlines(cachedShowTimeOutlines === 'true');
-    }
-    const cachedShowLandView = localStorage.getItem('mapShowLandView');
-    if (cachedShowLandView !== null) {
-      setShowLandView(cachedShowLandView === 'true');
-    }
-    const cachedShowResourceOutlines = localStorage.getItem('mapShowResourceOutlines');
-    if (cachedShowResourceOutlines !== null) {
-      setShowResourceOutlines(cachedShowResourceOutlines === 'true');
-    }
-    const cachedShowGuildNames = localStorage.getItem('mapShowGuildNames');
-    if (cachedShowGuildNames !== null) {
-      setShowGuildNames(cachedShowGuildNames === 'true');
-    }
-    const cachedShowTradeRoutes = localStorage.getItem('mapShowTradeRoutes');
-    if (cachedShowTradeRoutes !== null) {
-      setShowTradeRoutes(cachedShowTradeRoutes === 'true');
-    }
-    // Only restore cached view mode if no initialMode was provided via URL
-    let effectiveMode: 'live' | 'history' = initialMode ?? 'live';
-    if (!initialMode) {
-      const cachedViewMode = localStorage.getItem('mapViewMode');
-      if (cachedViewMode === 'live' || cachedViewMode === 'history') {
-        setViewMode(cachedViewMode);
-        effectiveMode = cachedViewMode;
-      }
-    }
-    const cachedOpaqueFill = localStorage.getItem('mapOpaqueFill');
-    if (cachedOpaqueFill !== null) {
-      setOpaqueFill(cachedOpaqueFill === 'true');
-    }
-    // A layer named in the URL wins over the cached preference. Chronicle is
-    // a history-mode layer, so never restore it into live view.
-    const cachedShowChronicle = localStorage.getItem('mapShowChronicle');
-    if (cachedShowChronicle !== null && !initialLayer && effectiveMode === 'history') {
-      setShowChronicle(cachedShowChronicle === 'true');
-    }
+    applyTransform(position, clampScale(zoom));
     setIsInitialized(true);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clampScale, applyTransform]);
-
-  // Save position and scale to localStorage, debounced — these change every
-  // frame during pan/zoom and synchronous writes per frame add jank
-  useEffect(() => {
-    if (!isInitialized) return;
-    const timer = setTimeout(() => {
-      localStorage.setItem('map-position', JSON.stringify(position));
-      localStorage.setItem('map-scale', scale.toString());
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [position, scale, isInitialized]);
 
   // Save map settings to localStorage
   useEffect(() => {
@@ -553,7 +594,8 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       ? (showChronicle ? '/map/history/chronicle' : showFactions ? '/map/history/factions' : '/map/history')
       : '/map';
     if (window.location.pathname !== path) {
-      window.history.replaceState(null, '', path);
+      const renderer = new URLSearchParams(window.location.search).get('renderer');
+      window.history.replaceState(null, '', renderer === 'svg' || renderer === 'pixi' ? path + '?renderer=' + renderer : path);
     }
   }, [viewMode, showChronicle, showFactions, isInitialized]);
 
@@ -640,7 +682,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     let isMounted = true;
 
     const loadLiveData = async () => {
-      setIsLoadingTerritories(true);
       const doneLive = mapTime('live', 'territory poll');
       try {
         const territoryData = await loadTerritories();
@@ -651,8 +692,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
         }
       } catch (error) {
         mapError('live', 'Failed to load live territory data', error);
-      } finally {
-        if (isMounted) setIsLoadingTerritories(false);
       }
     };
 
@@ -664,687 +703,114 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     };
   }, [viewMode]);
 
-  // Fetch history bounds when history mode is (or becomes) active. Deferred
-  // out of live-mode loads: the bounds route can take seconds on a cold cache
-  // and nothing in live mode consumes it.
-  const historyBoundsRequestedRef = useRef(false);
+  const preloadHistory = useCallback(() => {
+    void import("@/components/MapHistoryControls").catch(error =>
+      mapError('mode', 'Failed to preload history controls', error));
+    void loadRange();
+  }, [loadRange]);
+
   useEffect(() => {
-    if (viewMode !== 'history' || historyBoundsRequestedRef.current) return;
-    historyBoundsRequestedRef.current = true;
-    const fetchHistoryBounds = async () => {
-      try {
-        const response = await timedFetch('bounds', '/api/map-history/bounds');
-        if (response.ok) {
-          const data = await response.json();
-          if (data.earliest && data.latest) {
-            setHistoryBounds({
-              earliest: data.earliest,
-              latest: data.latest,
-              gaps: data.gaps,
-              initialOwners: data.initialOwners,
-            });
-            mapLog('bounds', 'history bounds ready', {
-              earliest: data.earliest,
-              latest: data.latest,
-              gaps: data.gaps?.length ?? 0,
-              initialOwners: data.initialOwners ? Object.keys(data.initialOwners).length : 0,
-            });
-          }
-        }
-      } catch (error) {
-        mapError('bounds', 'Failed to fetch history bounds', error);
-      }
-    };
-    fetchHistoryBounds();
-  }, [viewMode]);
-
-  // -----------------------------------------------------------------------
-  // Event-based history loading with client-side reconstruction
-  // -----------------------------------------------------------------------
-  const CHUNK_MS = 3 * 30 * 24 * 60 * 60 * 1000; // 90 days per chunk cell
-  const HALF_CHUNK_MS = CHUNK_MS / 2;
-  const STEP_MS = 10 * 60 * 1000; // 10 minutes — snapshot interval
-  // Canonical chunk grid: 90-day cells anchored at a fixed epoch. Every
-  // request covers exactly one whole cell, so every client asks for identical
-  // URLs — the CDN can then serve historical cells to first-time visitors
-  // without touching the database (the events route marks fully-past ranges
-  // immutable). The cell containing "now" naturally stays on a stable URL too;
-  // its 1h cache lifetime bounds how stale the timeline tip can get.
-  const CHUNK_EPOCH_MS = Date.UTC(2018, 0, 1);
-  const cellStart = (ms: number) => CHUNK_EPOCH_MS + Math.floor((ms - CHUNK_EPOCH_MS) / CHUNK_MS) * CHUNK_MS;
-
-  // One-time cache restoration shared by loadEvents and ensureExchangeData
-  const cacheRestorePromiseRef = useRef<Promise<void> | null>(null);
-
-  /** Check if a date range is already fully covered by loaded event ranges */
-  const isRangeCovered = useCallback((startMs: number, endMs: number): boolean => {
-    for (const [rStart, rEnd] of eventRangesRef.current) {
-      if (rStart <= startMs && rEnd >= endMs) return true;
+    if (initialMode !== 'history') return;
+    const value = new URLSearchParams(window.location.search).get('t');
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    const date = new Date(`${value}T12:00:00Z`);
+    if (Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value) {
+      linkedHistoryDate.current = date;
+      if (date >= RECONSTRUCTION_END) preloadSnapshot(date);
     }
-    return false;
-  }, []);
+  }, [initialMode, preloadSnapshot]);
 
-  /** Record a loaded event range (merge overlapping) */
-  const recordRange = useCallback((startMs: number, endMs: number) => {
-    const ranges = eventRangesRef.current;
-    ranges.push([startMs, endMs]);
-    ranges.sort((a, b) => a[0] - b[0]);
-    const merged: Array<[number, number]> = [ranges[0]];
-    for (let i = 1; i < ranges.length; i++) {
-      const last = merged[merged.length - 1];
-      if (ranges[i][0] <= last[1]) {
-        last[1] = Math.max(last[1], ranges[i][1]);
-      } else {
-        merged.push(ranges[i]);
-      }
-    }
-    eventRangesRef.current = merged;
-    setLoadedRanges([...merged]);
-  }, []);
+  useEffect(() => {
+    if (viewMode !== 'history') return;
+    preloadHistory();
+    void loadMetadata();
+  }, [viewMode, preloadHistory, loadMetadata]);
 
-  const restoreCacheOnce = useCallback((): Promise<void> => {
-    if (!cacheRestorePromiseRef.current) {
-      cacheRestorePromiseRef.current = (async () => {
-        const doneRestore = mapTime('cache', 'restore history cache');
-        try {
-          const cached = await loadCachedHistory();
-          if (!cached) {
-            doneRestore({ hit: false });
-          }
-          if (cached) {
-            // Restore the store from cached data (non-empty segments)
-            exchangeStoreRef.current = buildExchangeStore(cached.exchangeData);
+  useEffect(() => {
+    if (viewMode !== 'history' || !historyRange || historyTimestamp) return;
+    const earliest = Date.parse(historyRange.earliest);
+    const latest = Date.parse(historyRange.latest);
+    const linked = linkedHistoryDate.current?.getTime() ?? NaN;
+    const saved = useSavedHistoryDate.current ? Date.parse(sessionStorage.getItem('history-slider-position') ?? '') : NaN;
+    const target = new Date([linked, saved].find(ms => ms >= earliest && ms <= latest) ?? latest);
+    linkedHistoryDate.current = null;
+    setHistoryTimestamp(target);
+    preloadSnapshot(target);
+  }, [viewMode, historyRange, historyTimestamp, preloadSnapshot]);
 
-            // Mark non-empty ranges as covered (these never need re-fetching)
-            for (const [s, e] of cached.dataRanges) {
-              recordRange(s, e);
-            }
-            setStoreVersion(v => v + 1);
-            doneRestore({ hit: true, ranges: cached.dataRanges.length });
-
-            // Note: empty ranges are NOT recorded — they'll be re-fetched
-            // by the background fetcher, which checks for uncovered ranges.
-          }
-        } catch (e) {
-          mapError('cache', 'Failed to restore history cache', e);
-        }
-      })();
-    }
-    return cacheRestorePromiseRef.current;
-  }, [recordRange]);
-
-  /** Fetch exchange events for a date range from /api/map-history/events */
-  // Data-mapping version, appended to chunk URLs purely as a cache buster.
-  // Historical chunks are cached as immutable by the CDN and browser, so any
-  // change to server-side name canonicalization (which alters chunk payloads)
-  // must bump this to re-key every cached copy.
-  // v2: old Realm of Light territories un-aliased from Light Forest.
-  const EVENTS_DATA_VERSION = 2;
-
-  const fetchEventRange = useCallback(async (
-    startDate: Date,
-    endDate: Date,
-    signal?: AbortSignal,
-  ): Promise<RangedExchangeEventData> => {
-    const response = await timedFetch(
-      'events',
-      `/api/map-history/events?start=${startDate.toISOString()}&end=${endDate.toISOString()}&dv=${EVENTS_DATA_VERSION}`,
-      signal ? { signal } : undefined,
-    );
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json();
-  }, []);
-
-  /**
-   * Find all uncovered gaps within [boundsStart, boundsEnd] given the
-   * current loaded ranges.  Returns an array of [start, end] gaps sorted
-   * by start time.
-   *
-   * `extraRanges` — additional ranges to treat as covered (fetched chunks
-   * whose store merge is still batched and not yet recorded).
-   */
-  const findUncoveredGaps = useCallback((
-    boundsStart: number,
-    boundsEnd: number,
-    extraRanges?: Array<[number, number]>,
-  ): Array<[number, number]> => {
-    let ranges = eventRangesRef.current;
-    if (extraRanges && extraRanges.length > 0) {
-      const combined = [...ranges, ...extraRanges].sort((a, b) => a[0] - b[0]);
-      const merged: Array<[number, number]> = [[combined[0][0], combined[0][1]]];
-      for (let i = 1; i < combined.length; i++) {
-        const last = merged[merged.length - 1];
-        if (combined[i][0] <= last[1]) {
-          last[1] = Math.max(last[1], combined[i][1]);
-        } else {
-          merged.push([combined[i][0], combined[i][1]]);
-        }
-      }
-      ranges = merged;
-    }
-    if (ranges.length === 0) return [[boundsStart, boundsEnd]];
-
-    const gaps: Array<[number, number]> = [];
-
-    // Gap before the first loaded range
-    if (ranges[0][0] > boundsStart) {
-      gaps.push([boundsStart, ranges[0][0]]);
-    }
-
-    // Gaps between loaded ranges
-    for (let i = 0; i < ranges.length - 1; i++) {
-      const gapStart = ranges[i][1];
-      const gapEnd = ranges[i + 1][0];
-      if (gapEnd > gapStart) {
-        gaps.push([gapStart, gapEnd]);
-      }
-    }
-
-    // Gap after the last loaded range
-    if (ranges[ranges.length - 1][1] < boundsEnd) {
-      gaps.push([ranges[ranges.length - 1][1], boundsEnd]);
-    }
-
-    return gaps;
-  }, []);
-
-  /**
-   * Background-fetch event chunks to progressively fill the entire timeline.
-   * Expands outward from the current cursor position, alternating between
-   * the nearest gap forward and the nearest gap backward so data loads
-   * evenly in both directions from where the user is looking.
-   */
-  const startBackgroundFetch = useCallback(() => {
-    // A loop is already draining the gap list — it re-derives the gaps on
-    // every iteration, so it will pick up any newly relevant range on its own.
-    // Restarting here (the old behavior) aborted the in-flight chunk request
-    // on every scrub tick, so background loading never finished while the
-    // user was interacting and each abandoned request still cost the server
-    // a full range query.
-    if (bgActiveRef.current) return;
-
-    const abort = new AbortController();
-    bgAbortRef.current = abort;
-    bgActiveRef.current = true;
-
-    (async () => {
-      const bounds = historyBounds;
-      if (!bounds) return;
-      const boundsStart = new Date(bounds.earliest).getTime();
-      const boundsEnd = new Date(bounds.latest).getTime();
-      mapLog('events', 'background fetch started');
-
-      // Merge batching: each store merge rebuilds the whole store on the main
-      // thread (~hundreds of ms once the store is large), so merging per chunk
-      // stalled rendering ~37 times during the initial fill. Fetched chunks
-      // accumulate here and merge/record/persist in batches instead.
-      const pendingData: RangedExchangeEventData[] = [];
-      const pendingRanges: Array<[number, number]> = [];
-      const FLUSH_AFTER = 4;
-      // Each full-store merge blocks the main thread for ~150-200ms once the
-      // store is large. Waiting for an idle slot (capped so background tabs
-      // still progress) lets input and paint flush first instead of janking
-      // the map right after switching to history.
-      const yieldToIdle = () => new Promise<void>((resolve) => {
-        if (typeof requestIdleCallback !== 'undefined') {
-          requestIdleCallback(() => resolve(), { timeout: 300 });
-        } else {
-          setTimeout(resolve, 50);
-        }
-      });
-      const flushPending = async () => {
-        if (pendingData.length === 0) return;
-        await yieldToIdle();
-        const doneMerge = mapTime('store', `merge ${pendingData.length} chunk(s) into store`);
-        // Combine the batch first (cheap — chunks are small), then pay the
-        // full-store merge cost once instead of once per chunk
-        const combined = pendingData.length === 1 ? pendingData[0] : combineRangedEventData(pendingData);
-        if (exchangeStoreRef.current) {
-          exchangeStoreRef.current = mergeExchangeStores(exchangeStoreRef.current, combined);
-        } else {
-          exchangeStoreRef.current = buildExchangeStoreFromRanged(combined);
-        }
-        doneMerge();
-        for (const [s, e] of pendingRanges) recordRange(s, e);
-        pendingData.length = 0;
-        pendingRanges.length = 0;
-        setStoreVersion(v => v + 1);
-        if (exchangeStoreRef.current) {
-          saveHistoryCache(exchangeStoreRef.current.data, eventRangesRef.current, bounds.gaps);
-        }
-      };
-
-      // Alternate: true = try forward first, false = try backward first
-      let preferForward = true;
-
-      while (!abort.signal.aborted) {
-        const cursorMs = historyTimestampRef.current?.getTime() ?? (boundsStart + boundsEnd) / 2;
-        // Pending (fetched-but-unmerged) ranges count as covered so the loop
-        // doesn't re-fetch a batched chunk
-        const gaps = findUncoveredGaps(boundsStart, boundsEnd, pendingRanges);
-        if (gaps.length === 0) break; // fully loaded
-
-        // Split gaps into forward (start >= cursor) and backward (end <= cursor),
-        // plus any gap that straddles the cursor
-        let forwardGap: [number, number] | null = null;
-        let backwardGap: [number, number] | null = null;
-
-        // Find nearest gap forward from cursor
-        for (const gap of gaps) {
-          if (gap[1] > cursorMs) {
-            forwardGap = gap;
-            break;
-          }
-        }
-        // Find nearest gap backward from cursor
-        for (let i = gaps.length - 1; i >= 0; i--) {
-          if (gaps[i][0] < cursorMs) {
-            backwardGap = gaps[i];
-            break;
-          }
-        }
-
-        // Pick which direction to fetch, alternating
-        let chosenGap: [number, number] | null = null;
-        if (preferForward && forwardGap) {
-          chosenGap = forwardGap;
-        } else if (!preferForward && backwardGap) {
-          chosenGap = backwardGap;
-        } else {
-          // Fallback to whichever exists
-          chosenGap = forwardGap ?? backwardGap;
-        }
-
-        if (!chosenGap) break;
-        preferForward = !preferForward; // alternate next iteration
-
-        // Fetch the whole canonical grid cell at the near edge of the gap —
-        // forward gaps advance from their start, backward gaps from their end.
-        // Whole cells keep URLs identical across users for CDN reuse; any
-        // already-covered overlap within the cell is merged away harmlessly.
-        const isForward = chosenGap[0] >= cursorMs || (chosenGap === forwardGap);
-        const chunkStart = isForward ? cellStart(chosenGap[0]) : cellStart(chosenGap[1] - 1);
-        const chunkEnd = chunkStart + CHUNK_MS;
-
-        try {
-          const data = await fetchEventRange(
-            new Date(chunkStart), new Date(chunkEnd), abort.signal,
-          );
-          if (abort.signal.aborted) {
-            // Merge what already arrived before exiting
-            pendingData.push(data);
-            pendingRanges.push([chunkStart, chunkEnd]);
-            break;
-          }
-
-          pendingData.push(data);
-          pendingRanges.push([chunkStart, chunkEnd]);
-          if (pendingData.length >= FLUSH_AFTER) await flushPending();
-        } catch (err: unknown) {
-          if (err instanceof Error && err.name === 'AbortError') break;
-          mapError('events', 'Background event fetch failed', err);
-          await new Promise(r => setTimeout(r, 5000));
-        }
-      }
-      await flushPending();
-      if (!abort.signal.aborted && findUncoveredGaps(boundsStart, boundsEnd).length === 0) {
-        mapLog('events', 'background fetch complete — full timeline loaded');
-      }
-    })().finally(() => {
-      bgActiveRef.current = false;
-    });
-  }, [historyBounds, findUncoveredGaps, recordRange, fetchEventRange]);
-
-  /**
-   * Load exchange events around a center date. Fetches a 3-month window,
-   * builds/merges the ExchangeStore, then starts background expansion.
-   * Never touches historyTimestamp — that's only set by explicit user actions.
-   */
-  const loadEvents = useCallback(async (centerDate: Date) => {
-    // Try restoring from persistent cache on first call
-    await restoreCacheOnce();
-
-    // Grid cells overlapping [center - 45d, center + 45d] — one or two cells
-    const windowStart = centerDate.getTime() - HALF_CHUNK_MS;
-    const windowEnd = centerDate.getTime() + HALF_CHUNK_MS;
-    const cells: number[] = [];
-    for (let c = cellStart(windowStart); c < windowEnd; c += CHUNK_MS) cells.push(c);
-    const uncovered = cells.filter((c) => !isRangeCovered(c, c + CHUNK_MS));
-
-    if (uncovered.length === 0) {
-      // Range is covered, but still start background fetch
-      // to fill in any remaining gaps (including re-checking empty ranges)
-      setTimeout(() => startBackgroundFetch(), 0);
-      return;
-    }
-
-    setIsLoadingHistory(true);
-    try {
-      await Promise.all(uncovered.map(async (c) => {
-        const data = await fetchEventRange(new Date(c), new Date(c + CHUNK_MS));
-
-        recordRange(c, c + CHUNK_MS);
-
-        const doneMerge = mapTime('store', 'merge event chunk into store');
-        if (exchangeStoreRef.current) {
-          exchangeStoreRef.current = mergeExchangeStores(exchangeStoreRef.current, data);
-        } else {
-          exchangeStoreRef.current = buildExchangeStoreFromRanged(data);
-        }
-        doneMerge();
-        setStoreVersion(v => v + 1);
-      }));
-
-      // Save to persistent cache
-      if (exchangeStoreRef.current && historyBounds) {
-        saveHistoryCache(
-          exchangeStoreRef.current.data,
-          eventRangesRef.current,
-          historyBounds.gaps,
-        );
-      }
-
-      setTimeout(() => startBackgroundFetch(), 0);
-    } catch (error) {
-      mapError('events', 'Failed to load events', error);
-    } finally {
-      setIsLoadingHistory(false);
-    }
-  }, [isRangeCovered, fetchEventRange, recordRange, startBackgroundFetch, historyBounds, restoreCacheOnce]);
-
-  /**
-   * Ensure the ENTIRE history timeline is loaded into the shared exchange
-   * store (the Conflict Finder analyzes all-time data). Fetches uncovered
-   * chunks through /api/map-history/events with limited concurrency and
-   * merges them in as they arrive — same store history mode scrubs against.
-   */
-  const ensureExchangeData = useCallback(async (): Promise<ExchangeStore | null> => {
-    if (fullLoadPromiseRef.current) return fullLoadPromiseRef.current;
-
-    const promise = (async (): Promise<ExchangeStore | null> => {
-      try {
-        // Resolve bounds (normally already fetched on mount)
-        let bounds = historyBounds;
-        if (!bounds) {
-          const res = await fetch('/api/map-history/bounds');
-          if (!res.ok) return null;
-          const data = await res.json();
-          if (!data.earliest || !data.latest) return null;
-          bounds = {
-            earliest: data.earliest,
-            latest: data.latest,
-            gaps: data.gaps,
-            initialOwners: data.initialOwners,
-          };
-          setHistoryBounds(bounds);
-        }
-
-        await restoreCacheOnce();
-
-        const boundsStart = new Date(bounds.earliest).getTime();
-        const boundsEnd = new Date(bounds.latest).getTime();
-
-        // Pause the alternating background fetcher so the same chunks aren't
-        // fetched twice; nothing remains for it once the full load finishes.
-        bgAbortRef.current?.abort();
-
-        const gaps = findUncoveredGaps(boundsStart, boundsEnd);
-        // Whole canonical grid cells covering each gap (deduped) so the URLs
-        // match what the map's own loading uses and the CDN can serve them
-        const cellSet = new Set<number>();
-        for (const [gapStart, gapEnd] of gaps) {
-          for (let s = cellStart(gapStart); s < gapEnd; s += CHUNK_MS) {
-            cellSet.add(s);
-          }
-        }
-        const chunks: Array<[number, number]> = [...cellSet].sort((a, b) => a - b).map((s) => [s, s + CHUNK_MS]);
-
-        const CONCURRENCY = 4;
-        let next = 0;
-        const worker = async () => {
-          while (next < chunks.length) {
-            const [chunkStart, chunkEnd] = chunks[next++];
-            const data = await fetchEventRange(new Date(chunkStart), new Date(chunkEnd));
-            if (exchangeStoreRef.current) {
-              exchangeStoreRef.current = mergeExchangeStores(exchangeStoreRef.current, data);
-            } else {
-              exchangeStoreRef.current = buildExchangeStoreFromRanged(data);
-            }
-            recordRange(chunkStart, chunkEnd);
-            setStoreVersion(v => v + 1);
-          }
-        };
-        await Promise.all(
-          Array.from({ length: Math.min(CONCURRENCY, chunks.length) }, worker)
-        );
-
-        if (exchangeStoreRef.current) {
-          saveHistoryCache(exchangeStoreRef.current.data, eventRangesRef.current, bounds.gaps);
-        }
-        return exchangeStoreRef.current;
-      } catch (error) {
-        mapError('events', 'Failed to load full exchange history', error);
-        return exchangeStoreRef.current; // partial data is still usable
-      } finally {
-        fullLoadPromiseRef.current = null;
-      }
-    })();
-
-    fullLoadPromiseRef.current = promise;
-    return promise;
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [historyBounds, restoreCacheOnce, findUncoveredGaps, fetchEventRange, recordRange]);
-
-  // Timeline coverage 0..1 — drives the Conflict Finder's loading indicator
-  const historyLoadProgress = useMemo(() => {
-    if (!historyBounds) return 0;
-    const start = new Date(historyBounds.earliest).getTime();
-    const end = new Date(historyBounds.latest).getTime();
-    const total = end - start;
-    if (total <= 0) return 1;
-    let covered = 0;
-    for (const [s, e] of loadedRanges) {
-      covered += Math.max(0, Math.min(e, end) - Math.max(s, start));
-    }
-    return Math.min(1, covered / total);
-  }, [historyBounds, loadedRanges]);
-
-  // Keep timestamp ref in sync (for playback interval) and cache to sessionStorage
   useEffect(() => {
     historyTimestampRef.current = historyTimestamp;
-    if (historyTimestamp) {
-      sessionStorage.setItem('history-slider-position', historyTimestamp.toISOString());
-    }
+    if (historyTimestamp) sessionStorage.setItem('history-slider-position', historyTimestamp.toISOString());
   }, [historyTimestamp]);
 
-  // Stable ref for loadEvents (playback interval uses it)
-  const loadEventsRef = useRef(loadEvents);
-  useEffect(() => { loadEventsRef.current = loadEvents; }, [loadEvents]);
+  const targetCellStart = viewMode === 'history' && historyTimestamp && !isReconstructed(historyTimestamp)
+    ? historyCellStart(historyTimestamp.getTime())
+    : null;
+  const targetStore = targetCellStart === null ? null : historyCells.get(targetCellStart)?.store ?? null;
 
-  // Abort background fetching on unmount
   useEffect(() => {
-    return () => { bgAbortRef.current?.abort(); };
-  }, []);
+    if (targetCellStart !== null) loadCell(targetCellStart);
+  }, [targetCellStart, targetStore, loadCell]);
 
-  // Open history mode on a moment and load the data for it — fires exactly once
-  //
-  // A deep link (?t=YYYY-MM-DD from a Chronicle timeline link) sets
-  // historyTimestamp on mount, before the bounds request comes back. This
-  // effect used to bail whenever a timestamp was already set, so on a deep link
-  // it chose no moment and, more to the point, never called loadEvents: the
-  // scrubber sat on the linked date with no data behind it and the map showed
-  // "Loading territory data..." for ever. A timestamp already chosen is a
-  // reason to load *that* moment, not a reason to load nothing.
-  const historyBootstrappedRef = useRef(false);
   useEffect(() => {
-    if (!isInitialized || viewMode !== 'history' || !historyBounds) return;
-    if (historyBootstrappedRef.current || exchangeStoreRef.current) return;
-    historyBootstrappedRef.current = true;
+    if (!historyRange || !historyTimestamp || targetCellStart === null || !targetStore) return;
+    const ms = historyTimestamp.getTime();
+    const before = targetCellStart - HISTORY_CELL_MS;
+    const after = targetCellStart + HISTORY_CELL_MS;
+    const first = Math.max(Date.parse(historyRange.recordedFrom ?? historyRange.earliest), RECONSTRUCTION_END.getTime());
+    const latest = Date.parse(historyRange.latest);
+    if (after <= latest && after - ms <= Math.max(STEP_MS, playbackSpeed * 60_000 * 3)) {
+      loadCell(after, 'low');
+    } else if (!isPlaying && before + HISTORY_CELL_MS > first && ms - targetCellStart <= STEP_MS) {
+      loadCell(before, 'low');
+    }
+  }, [historyRange, historyTimestamp, targetCellStart, targetStore, playbackSpeed, isPlaying, loadCell]);
 
-    const earliest = new Date(historyBounds.earliest).getTime();
-    const latest = new Date(historyBounds.latest).getTime();
-    const withinBounds = (d: Date) => !isNaN(d.getTime()) && d.getTime() >= earliest && d.getTime() <= latest;
-
-    // A deep-linked moment wins; then the cached scrubber position; then the
-    // latest data we have. Anything outside the bounds falls through, because
-    // loading a range the archive does not cover leaves an empty map.
-    const cachedPos = sessionStorage.getItem('history-slider-position');
-    const cached = cachedPos ? new Date(cachedPos) : null;
-    const targetDate =
-      historyTimestamp && withinBounds(historyTimestamp) ? historyTimestamp
-      : cached && withinBounds(cached) ? cached
-      : new Date(historyBounds.latest);
-
-    if (targetDate.getTime() !== historyTimestamp?.getTime()) setHistoryTimestamp(targetDate);
-
-    // Instant first paint, as when switching modes by hand: one server snapshot
-    // alongside the event load, snapped to the 10-minute grid so the URL is
-    // stable and CDN-cacheable.
-    const snapMs = targetDate.getTime() - (targetDate.getTime() % (10 * 60 * 1000));
-    fetch(`/api/map-history/snapshot?timestamp=${new Date(snapMs).toISOString()}`)
-      .then(async (snapRes) => {
-        if (!snapRes.ok) return;
-        const snapData = await snapRes.json();
-        if (snapData.territories) {
-          setInitialSnapshot({
-            timestamp: new Date(snapData.timestamp),
-            territories: snapData.territories,
-          });
-        }
-      })
-      .catch((e) => mapError('snapshot', 'Failed to load initial snapshot', e));
-
-    loadEvents(targetDate);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isInitialized, viewMode, historyBounds]);
-
-  // Handle mode change
-  const handleModeChange = useCallback(async (mode: 'live' | 'history') => {
-    setViewMode(mode);
-    if (mode === 'live') {
-      // Chronicle/factions are history-mode layers (the URL only names them
-      // under /map/history) — leaving history closes them
+  const handleModeChange = useCallback((mode: 'live' | 'history') => {
+    if (mode === 'history') {
+      preloadHistory();
+      if (viewMode === 'history') return;
+      useSavedHistoryDate.current = true;
+      mapLog('mode', 'switched to history');
+    } else {
       setShowChronicle(false);
       setShowFactions(false);
-    }
-    if (mode === 'history') {
-      setIsPlaying(false);
-      // Restore cached slider position if available, otherwise use latest
-      const cachedPos = sessionStorage.getItem('history-slider-position');
-      let targetDate: Date;
-      if (cachedPos) {
-        const parsed = new Date(cachedPos);
-        const earliest = historyBounds?.earliest ? new Date(historyBounds.earliest).getTime() : 0;
-        const latest = historyBounds?.latest ? new Date(historyBounds.latest).getTime() : Infinity;
-        // Only use cached position if it falls within current bounds
-        if (!isNaN(parsed.getTime()) && parsed.getTime() >= earliest && parsed.getTime() <= latest) {
-          targetDate = parsed;
-        } else {
-          targetDate = historyBounds?.latest ? new Date(historyBounds.latest) : new Date();
-        }
-      } else {
-        targetDate = historyBounds?.latest ? new Date(historyBounds.latest) : new Date();
-      }
-      setHistoryTimestamp(targetDate); // set ONCE, synchronously
-      mapLog('mode', 'switched to history', { target: targetDate.toISOString() });
-
-      // Instant first paint: fetch a single snapshot from the server.
-      // Runs CONCURRENTLY with loadEvents below — awaiting it first serialized
-      // two independent DB round-trips and delayed event loading by the full
-      // snapshot latency. The timestamp is snapped to the 10-minute snapshot
-      // grid so the URL is stable and can be served from the route's CDN cache.
-      const snapMs = targetDate.getTime() - (targetDate.getTime() % (10 * 60 * 1000));
-      fetch(`/api/map-history/snapshot?timestamp=${new Date(snapMs).toISOString()}`)
-        .then(async (snapRes) => {
-          if (!snapRes.ok) return;
-          const snapData = await snapRes.json();
-          if (snapData.territories) {
-            setInitialSnapshot({
-              timestamp: new Date(snapData.timestamp),
-              territories: snapData.territories,
-            });
-            mapLog('snapshot', 'initial snapshot ready', {
-              timestamp: snapData.timestamp,
-              territories: Object.keys(snapData.territories).length,
-            });
-          }
-        })
-        .catch((e) => mapError('snapshot', 'Failed to load initial snapshot', e));
-
-      // Load events in background (never mutates historyTimestamp)
-      loadEvents(targetDate);
-    } else {
-      // Clear all history state
       setHistoryTimestamp(null);
-      setInitialSnapshot(null);
-      exchangeStoreRef.current = null;
-      initialOwnerMapRef.current = null;
-      setStoreVersion(0);
-      eventRangesRef.current = [];
-      setLoadedRanges([]);
-      bgAbortRef.current?.abort();
-      setIsPlaying(false);
       setConflictBounds(null);
       setIsConflictFocused(false);
     }
-  }, [historyBounds, loadEvents]);
+    setViewMode(mode);
+    setIsPlaying(false);
+  }, [viewMode, preloadHistory]);
 
-  // Handle timeline scrubbing
   const handleTimeChange = useCallback((date: Date) => {
-    setHistoryTimestamp(date);
-    loadEvents(date); // no-op if range already covered
-  }, [loadEvents]);
+    if (!historyRange) return;
+    const ms = Math.max(Date.parse(historyRange.earliest), Math.min(Date.parse(historyRange.latest), date.getTime()));
+    if (Number.isFinite(ms)) setHistoryTimestamp(new Date(ms));
+  }, [historyRange]);
 
-  // Handle date picker jump
   const handleJumpToDate = useCallback((date: Date) => {
-    setHistoryTimestamp(date);
-    loadEvents(date);
-  }, [loadEvents]);
+    setIsPlaying(false);
+    handleTimeChange(date);
+  }, [handleTimeChange]);
 
-  // Handle conflict finder jump — switches to history mode if needed
   const handleConflictJump = useCallback((start: Date, end: Date) => {
-    if (viewMode !== 'history') {
-      setViewMode('history');
-    }
+    setViewMode('history');
     setIsPlaying(false);
     setHistoryTimestamp(start);
     setConflictBounds({ start, end });
     setIsConflictFocused(true);
-    loadEvents(start);
-  }, [viewMode, loadEvents]);
+  }, []);
 
-  // Handle history refresh - re-fetch bounds and reload data
-  const handleHistoryRefresh = useCallback(async () => {
+  const handleHistoryRefresh = useCallback(() => {
     setIsPlaying(false);
-    exchangeStoreRef.current = null;
-    initialOwnerMapRef.current = null;
-    setStoreVersion(0);
-    eventRangesRef.current = [];
-    setLoadedRanges([]);
-    cacheRestorePromiseRef.current = null;
-    bgAbortRef.current?.abort();
-    clearHistoryCache();
-
-    try {
-      const boundsResponse = await fetch('/api/map-history/bounds');
-      if (boundsResponse.ok) {
-        const boundsData = await boundsResponse.json();
-        if (boundsData.earliest && boundsData.latest) {
-          setHistoryBounds({
-            earliest: boundsData.earliest,
-            latest: boundsData.latest,
-            gaps: boundsData.gaps,
-            initialOwners: boundsData.initialOwners,
-          });
-          const latestDate = new Date(boundsData.latest);
-          setHistoryTimestamp(latestDate);
-          await loadEvents(latestDate);
-        }
-      }
-    } catch (error) {
-      mapError('bounds', 'Failed to refresh history', error);
-    }
-  }, [loadEvents]);
+    linkedHistoryDate.current = null;
+    useSavedHistoryDate.current = false;
+    setHistoryTimestamp(null);
+    resetHistoryData();
+    void loadRange();
+    void loadMetadata();
+  }, [resetHistoryData, loadRange, loadMetadata]);
 
   // Build list of available guilds from ALL sources (for factions panel)
   const availableGuilds = useMemo(() => {
@@ -1363,7 +829,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     }
 
     // Source 3: Guilds already in factions (may have been manually added)
-    const store = exchangeStoreRef.current;
+    const store = targetStore;
     const exchangePrefixMap = new Map<string, string>();
     if (store?.data) {
       for (let i = 0; i < store.data.guilds.length; i++) {
@@ -1381,7 +847,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     return Array.from(seen.entries())
       .map(([name, prefix]) => ({ name, prefix }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [territories, factions, allKnownGuilds]);
+  }, [territories, factions, allKnownGuilds, targetStore]);
 
   // Compute effective guild colors, overridden by the Chronicle's alliance
   // colors (time-aware) or the user's local faction colors when either layer
@@ -1401,7 +867,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
     // Build a name→prefix map from exchange store for historical guilds
     // that may not be in the live availableGuilds list
-    const store = exchangeStoreRef.current;
+    const store = targetStore;
     const exchangePrefixMap = new Map<string, string>();
     if (store?.data) {
       for (let i = 0; i < store.data.guilds.length; i++) {
@@ -1432,70 +898,43 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       }
     }
     return overridden;
-  }, [showFactions, factions, guildColors, availableGuilds, showChronicle, chronicleData, chronicleTimeMs]);
+  }, [showFactions, factions, guildColors, availableGuilds, showChronicle, chronicleData, chronicleTimeMs, targetStore]);
 
   // Precompute land view clusters in background (always running, even when not visible)
   // Uses effectiveGuildColors so faction overrides apply to land view
-  const { landViewClusters } = useTerritoryPrecomputation({
+  const { landViewClusters, workerUnavailable } = useTerritoryPrecomputation({
     territories,
     verboseData,
     guildColors: effectiveGuildColors,
     enabled: true, // Always precompute for instant toggle
   });
+  const pixiLandClusters = useMemo(() => pixiReady && landView && workerUnavailable
+    ? computeLandViewClusters(territories, verboseData, effectiveGuildColors)
+    : landViewClusters, [pixiReady, landView, workerUnavailable, territories, verboseData, effectiveGuildColors, landViewClusters]);
 
-  // Unified snapshot lookup — single binary search derives index + expanded territories.
-  // Returns null for historyTerritories if the nearest snapshot is too far from the
-  // requested timestamp (data not yet loaded for that time range).
-  // Reconstruct the current history snapshot via client-side ExchangeStore.
-  // Falls back to initialSnapshot (fetched for instant first paint) before the store is ready.
+  const initialOwnerMap = useMemo(() => targetStore && historyMetadata?.initialOwners
+    ? buildInitialOwnerMap(historyMetadata.initialOwners, targetStore)
+    : undefined, [targetStore, historyMetadata]);
+
   const historyTerritories = useMemo(() => {
-    if (viewMode !== 'history' || !historyTimestamp) return null;
-
-    // Before 3 Jan 2018 no exchanges exist. Serve the reconstruction instead.
-    // The map keeps a standing banner through this period so it is never
-    // taken for recorded data. See lib/reconstruction.ts.
+    if (viewMode !== 'history' || !historyBounds || !historyTimestamp || !verboseData) return null;
     if (isReconstructed(historyTimestamp)) {
       const rec = reconstructAt(historyTimestamp, verboseData);
-      return rec ? expandSnapshot(rec.territories, verboseData) : {};
+      return rec ? expandSnapshot(rec.territories, verboseData) : EMPTY_TERRITORIES;
     }
-
-    // Prefer exchange store — instant reconstruction at any timestamp
-    const store = exchangeStoreRef.current;
-    if (store) {
-      // Build initial owner map lazily (first 3 months backfill from defenders)
-      if (!initialOwnerMapRef.current && historyBounds?.initialOwners) {
-        initialOwnerMapRef.current = buildInitialOwnerMap(historyBounds.initialOwners, store);
-      }
-      const snapshot = buildSnapshotAt(store, historyTimestamp, initialOwnerMapRef.current ?? undefined);
-      if (snapshot) {
-        return expandSnapshot(snapshot.territories, verboseData);
-      }
-      // Store exists but no snapshot (e.g. timestamp is before all exchange events).
-      // Return empty territories instead of null to avoid a false "loading" state.
-      return {};
-    }
-
-    // Fall back to initial snapshot (before events have loaded)
-    if (initialSnapshot) {
+    if (initialSnapshot?.timestamp.getTime() === historyTimestamp.getTime()) {
       return expandSnapshot(initialSnapshot.territories, verboseData);
     }
+    if (!targetStore) return null;
 
-    return null;
-  // storeVersion triggers recompute when the exchange store is updated
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [viewMode, historyTimestamp, storeVersion, initialSnapshot, verboseData, historyBounds]);
+    const recordedFromSec = historyBounds.recordedFrom
+      ? Math.floor(Date.parse(historyBounds.recordedFrom) / 1000) : targetStore.dataStartSec;
+    const frame = buildSnapshotAt(targetStore, historyTimestamp, initialOwnerMap, recordedFromSec);
+    return frame ? expandSnapshot(frame.territories, verboseData) : EMPTY_TERRITORIES;
+  }, [viewMode, historyTimestamp, targetStore, initialOwnerMap, initialSnapshot, verboseData, historyBounds]);
 
-  // The loading overlay only appears once loading has taken a beat —
-  // cache-hit history entries resolve in tens of ms, and flashing the gray
-  // overlay for a single frame reads as a glitch rather than feedback.
-  // null means "nothing loaded yet"; {} means "loaded, and nobody held anything
-  // at that moment" — a real answer, and a common one early in the archive.
-  // Treating the two alike left the overlay up permanently on any timestamp
-  // before the first recorded exchange.
-  const historyOverlayWanted =
-    viewMode === 'history' &&
-    !historyTerritories &&
-    (isLoadingHistory || !!historyTimestamp);
+  const isLoadingHistory = viewMode === 'history' && historyTerritories === null;
+  const historyOverlayWanted = isLoadingHistory;
   const [showHistoryLoadingOverlay, setShowHistoryLoadingOverlay] = useState(false);
   useEffect(() => {
     if (!historyOverlayWanted) {
@@ -1530,15 +969,13 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     if (!historyBounds) return;
     const start = new Date(historyBounds.earliest);
     setHistoryTimestamp(start);
-    loadEvents(start);
-  }, [historyBounds, loadEvents]);
+  }, [historyBounds]);
 
   const handleJumpToEnd = useCallback(() => {
     if (!historyBounds) return;
     const end = new Date(historyBounds.latest);
     setHistoryTimestamp(end);
-    loadEvents(end);
-  }, [historyBounds, loadEvents]);
+  }, [historyBounds]);
 
   // Skip a timestamp forward past any gap it falls inside.
   // Returns the gap's end if inside a gap, or the original time if not.
@@ -1556,53 +993,62 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     return time;
   }, [historyBounds]);
 
-  // Playback logic — stable interval, steps by time (no dependency on loaded
-  // snapshot arrays). playbackSpeed is minutes of history per real second;
-  // a fixed 100ms tick advances a tenth of that, so every tier scrubs
-  // smoothly and the label ("1 hour/s", "1 day/s") is literally true.
   useEffect(() => {
-    if (!isPlaying || viewMode !== 'history') return;
+    if (!isPlaying || viewMode !== 'history' || !historyBounds || !historyMetadata) return;
 
     const TICK_MS = 100;
     const advanceMs = playbackSpeed * 60_000 * (TICK_MS / 1000);
-
-    const tick = () => {
+    const latestMs = Date.parse(historyBounds.latest);
+    const interval = setInterval(() => {
       const currentTs = historyTimestampRef.current;
-      if (!currentTs || !historyBounds) return;
+      if (!currentTs) return;
 
-      const latestMs = new Date(historyBounds.latest).getTime();
-
-      let nextTime = new Date(currentTs.getTime() + advanceMs);
-      nextTime = skipGapForward(nextTime);
-      if (nextTime.getTime() > latestMs) {
-        setHistoryTimestamp(new Date(latestMs));
-        setIsPlaying(false);
-        return;
+      const nextMs = Math.min(latestMs, skipGapForward(new Date(currentTs.getTime() + advanceMs)).getTime());
+      const nextTime = new Date(nextMs);
+      if (!isReconstructed(nextTime)) {
+        const cell = historyCellStart(nextMs);
+        if (!hasCell(cell)) {
+          loadCell(cell);
+          return;
+        }
       }
+      historyTimestampRef.current = nextTime;
       setHistoryTimestamp(nextTime);
-      // Ensure events are loaded around this time (cheap when covered)
-      loadEventsRef.current(nextTime);
-    };
+      if (nextMs === latestMs) setIsPlaying(false);
+    }, TICK_MS);
+    return () => clearInterval(interval);
+  }, [isPlaying, playbackSpeed, viewMode, historyBounds, historyMetadata, skipGapForward, hasCell, loadCell]);
 
-    playbackIntervalRef.current = setInterval(tick, TICK_MS);
+  const displayTerritories = viewMode === 'history' ? historyTerritories ?? EMPTY_TERRITORIES : territories;
+  const canInspectTerritories = showTerritories && !landView;
+  const selectedTerritory = canInspectTerritories && selectedTerritoryName && displayTerritories[selectedTerritoryName]
+    ? { name: selectedTerritoryName, territory: displayTerritories[selectedTerritoryName] }
+    : null;
+  const hoveredTerritory = canInspectTerritories && hoveredTerritoryName && displayTerritories[hoveredTerritoryName]
+    ? { name: hoveredTerritoryName, territory: displayTerritories[hoveredTerritoryName] }
+    : null;
 
-    return () => {
-      if (playbackIntervalRef.current) {
-        clearInterval(playbackIntervalRef.current);
-      }
-    };
-  }, [isPlaying, playbackSpeed, viewMode, historyBounds, skipGapForward]);
 
-  // Determine which territories to display
-  const displayTerritories = viewMode === 'history' && historyTerritories
-    ? historyTerritories
-    : territories;
+  const territoryEntries = useMemo(() => (
+    Object.entries(displayTerritories)
+      .filter(([name]) => shouldRenderTerritory(name, viewMode))
+      .map(([name, territory]) => {
+        const [x1, y1] = coordToPixel(territory.location.start);
+        const [x2, y2] = coordToPixel(territory.location.end);
+        return { name, territory, left: Math.min(x1, x2), top: Math.min(y1, y2),
+          right: Math.max(x1, x2), bottom: Math.max(y1, y2) };
+      })
+  ), [displayTerritories, viewMode]);
 
-  // Stable render list — avoids re-allocating the entries array every frame
-  const territoryEntries = useMemo(
-    () => Object.entries(displayTerritories).filter(([name]) => shouldRenderTerritory(name, viewMode)),
-    [displayTerritories, viewMode]
-  );
+  const searchableTerritories = useMemo(() => territoryEntries.map(({ name }) => name), [territoryEntries]);
+
+  const visibleTerritories = useMemo(() => {
+    if (!renderBounds || isAnimating) return territoryEntries;
+    return territoryEntries.filter(entry => (
+      entry.left <= renderBounds.right && entry.right >= renderBounds.left &&
+      entry.top <= renderBounds.bottom && entry.bottom >= renderBounds.top
+    ));
+  }, [territoryEntries, renderBounds, isAnimating]);
 
   // Stable Date/gap objects for MapHistoryControls — fresh objects per render
   // would defeat every useMemo inside the timeline
@@ -1619,7 +1065,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     [historyBounds]
   );
 
-  // No longer need snapshotTimestamps — timeline snaps to 10-min boundaries
 
   // Prevent body scrolling and overscroll on this page
   useEffect(() => {
@@ -1633,43 +1078,10 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     };
   }, []);
 
-  // Initialize map to fit container when image loads
-  const handleImageLoad = useCallback(() => {
-    if (!containerRef.current) return;
-
-    const containerRect = containerRef.current.getBoundingClientRect();
-    if (containerRect.width === 0 || containerRect.height === 0) {
-      setTimeout(handleImageLoad, 100);
-      return;
-    }
-
-    // Calculate scale to fit entire map in view. The map's native size is a
-    // known constant, so this runs immediately on mount — the placeholder and
-    // territory overlays lay out before the full-res image has downloaded.
-    const scaleX = containerRect.width / MAP_NATIVE_WIDTH;
-    const scaleY = containerRect.height / MAP_NATIVE_HEIGHT;
-    const fitScale = Math.min(scaleX, scaleY);
-    minScaleRef.current = fitScale;
-
-    setMapDimensions({ width: MAP_NATIVE_WIDTH, height: MAP_NATIVE_HEIGHT });
-
-    // Only set initial position and scale if not cached or if cached values are invalid
-    const hasValidCache = localStorage.getItem('map-position') && localStorage.getItem('map-scale');
-    if (!hasValidCache || !isInitialized) {
-      // Center the map
-      const scaledWidth = MAP_NATIVE_WIDTH * fitScale;
-      const scaledHeight = MAP_NATIVE_HEIGHT * fitScale;
-      applyTransform({
-        x: (containerRect.width - scaledWidth) / 2,
-        y: (containerRect.height - scaledHeight) / 2
-      }, clampScale(fitScale));
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isInitialized, applyTransform, clampScale]);
-
   // Handle mouse down for dragging
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (e.button !== 0) return; // Only left click
+    wheelZoomRef.current = null;
     cancelAnimation();
     setIsDragging(true);
     setDragStart({ x: e.clientX, y: e.clientY });
@@ -1697,6 +1109,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
   // Touch event handlers for mobile
   const handleTouchStart = useCallback((e: React.TouchEvent) => {
+    wheelZoomRef.current = null;
     cancelAnimation();
     if (e.touches.length === 1) {
       // Single touch - start panning
@@ -1740,16 +1153,9 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       const centerY = (touch1.clientY + touch2.clientY) / 2 - rect.top;
 
       const prevScale = scaleRef.current;
-      const prevPosition = positionRef.current;
       const zoomFactor = distance / lastTouchDistanceRef.current;
       const newScale = clampScale(prevScale * zoomFactor);
-
-      // Zoom towards pinch center
-      const scaleChange = newScale / prevScale;
-      applyTransform({
-        x: centerX - (centerX - prevPosition.x) * scaleChange,
-        y: centerY - (centerY - prevPosition.y) * scaleChange
-      }, newScale);
+      applyTransform(zoomAroundPoint(positionRef.current, { x: centerX, y: centerY }, newScale / prevScale), newScale);
       lastTouchDistanceRef.current = distance;
     }
   }, [isTouching, touchStart, lastPanPoint, clampScale, applyTransform]);
@@ -1774,45 +1180,49 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   // below) rather than React's onWheel: React registers wheel handlers as
   // passive, so the preventDefault() here silently failed and logged
   // "Unable to preventDefault inside passive event listener" on every tick.
-  const handleWheel = useCallback((e: WheelEvent) => {
-    if (!containerRef.current || !mapImageRef.current) return;
+  const handleWheel = useCallback((e: WheelEvent, reduceMotion: boolean) => {
+    const container = containerRef.current;
+    if (!container) return;
+    const mode = e.deltaMode;
+    const delta = e.deltaY * (mode === WheelEvent.DOM_DELTA_LINE ? 16 :
+      mode === WheelEvent.DOM_DELTA_PAGE ? cameraSizeRef.current.height : 1);
+    if (!delta) return;
 
     e.preventDefault();
+    cancelAnimation();
+    const rect = container.getBoundingClientRect();
+    const anchor = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    const scale = scaleRef.current;
+    const pending = wheelZoomRef.current;
+    const continuing = pending && Math.sign(pending.targetScale - scale) === Math.sign(-delta);
+    const sensitivity = e.ctrlKey ? 0.008 : 0.001;
+    const targetScale = clampScale((continuing ? pending.targetScale : scale) * Math.exp(-delta * sensitivity));
+    if (targetScale === scale || reduceMotion || pixiPaintRef.current) {
+      applyTransform(zoomAroundPoint(positionRef.current, anchor, targetScale / scale), targetScale);
+      return;
+    }
 
-    const rect = containerRef.current.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    const prevScale = scaleRef.current;
-    const prevPosition = positionRef.current;
-    const zoomFactor = e.deltaY > 0 ? 0.9 : 1.1;
-    const newScale = clampScale(prevScale * zoomFactor);
-
-    // Zoom towards mouse position
-    const scaleChange = newScale / prevScale;
-    applyTransform({
-      x: mouseX - (mouseX - prevPosition.x) * scaleChange,
-      y: mouseY - (mouseY - prevPosition.y) * scaleChange
-    }, newScale);
-  }, [clampScale, applyTransform]);
+    wheelZoomRef.current = { anchor, targetScale, lastFrame: pending?.lastFrame ?? performance.now() };
+    queueTransform();
+  }, [applyTransform, cancelAnimation, clampScale, queueTransform]);
 
   // Native non-passive wheel listener on the map container (see handleWheel)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onWheel = (e: WheelEvent) => {
       // Skip wheel events from map UI panels (chronicle, factions, settings,
       // territory leaders…): this native listener runs during the real bubble
       // phase, before any React-level stopPropagation, and its preventDefault
       // would kill the panel's own wheel scrolling.
       if (!e.target || !(e.target as Element).closest('.guild-territory-count, [data-map-ui]')) {
-        cancelAnimation();
-        handleWheel(e);
+        handleWheel(e, reducedMotion.matches);
       }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
-  }, [handleWheel, cancelAnimation]);
+  }, [handleWheel]);
 
   // Zoom controls
   const zoomIn = useCallback(() => {
@@ -1850,64 +1260,55 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   }, [clampScale, applyTransform]);
 
   const resetView = useCallback(() => {
-    if (!containerRef.current || !mapImageRef.current) return;
+    const { width, height } = cameraSizeRef.current;
+    if (!width || !height) return;
+    const fitted = fitMap(width, height);
+    startAnimatedTransform(fitted.position, fitted.scale);
+  }, [startAnimatedTransform]);
 
-    const img = mapImageRef.current;
-    const containerRect = containerRef.current.getBoundingClientRect();
-
-    // Calculate scale to fit entire map
-    const scaleX = containerRect.width / img.naturalWidth;
-    const scaleY = containerRect.height / img.naturalHeight;
-    const fitScale = Math.min(scaleX, scaleY);
-
-    // Center the map
-    const scaledWidth = img.naturalWidth * fitScale;
-    const scaledHeight = img.naturalHeight * fitScale;
-    const newPosition = {
-      x: (containerRect.width - scaledWidth) / 2,
-      y: (containerRect.height - scaledHeight) / 2
-    };
-
-    startAnimatedTransform(newPosition, clampScale(fitScale));
-  }, [clampScale, startAnimatedTransform]);
-
-  // Handle window resize
   useEffect(() => {
-    const handleResize = () => handleImageLoad();
-
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [handleImageLoad]);
-
-  // Lay out the map immediately on mount — dimensions are known constants,
-  // so nothing waits for the full-resolution image to download
-  useEffect(() => {
-    handleImageLoad();
-  }, [handleImageLoad]);
-
-  // If the full-res image finished loading before hydration, onLoad never
-  // fires — pick the completed state up here so it isn't stuck transparent
-  useEffect(() => {
-    const img = mapImageRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
-      setFullMapLoaded(true);
+    if (!containerSize?.width || !containerSize.height) return;
+    const fitted = fitMap(containerSize.width, containerSize.height);
+    const wasFitted = scaleRef.current === minScaleRef.current;
+    minScaleRef.current = fitted.scale;
+    if (wasFitted || scaleRef.current < fitted.scale) {
+      applyTransform(fitted.position, fitted.scale);
+    } else {
+      applyTransform(null, null);
     }
+  }, [applyTransform, containerSize]);
+
+  const handleTerritoryClick = useCallback((name: string) => {
+    setSelectedTerritoryName(name);
   }, []);
 
+  const searchToTerritory = useCallback((name: string) => {
+    const entry = territoryEntries.find(territory => territory.name === name);
+    const { width, height } = cameraSizeRef.current;
+    if (!entry || !width || !height) return;
 
-  // Territory interaction handlers
-  const handleTerritoryClick = useCallback((name: string, territory: Territory) => {
-    if (viewMode === 'history') return;
-    setSelectedTerritory({ name, territory });
-  }, [viewMode]);
+    const fit = Math.min(width * 0.56 / (entry.right - entry.left), height * 0.5 / (entry.bottom - entry.top));
+    const zoom = clampScale(Math.min(fit, Math.max(scaleRef.current, 1)));
+    setShowTerritories(true);
+    if (landView) setShowLandView(false);
+    setSelectedTerritoryName(name);
+    startAnimatedTransform({
+      x: width / 2 - (entry.left + entry.right) / 2 * zoom,
+      y: height / 2 - (entry.top + entry.bottom) / 2 * zoom,
+    }, zoom);
+  }, [territoryEntries, landView, clampScale, startAnimatedTransform]);
 
-  const handleTerritoryHover = useCallback((name: string, territory: Territory) => {
-    setHoveredTerritory({ name, territory });
+  const handleTerritoryHover = useCallback((name: string) => {
+    setHoveredTerritoryName(name);
   }, []);
 
   const handleTerritoryLeave = useCallback(() => {
-    setHoveredTerritory(null);
+    setHoveredTerritoryName(null);
   }, []);
+  const pixiShowing = pixiEnabled && pixiReady;
+  const compactHistoryTools = viewMode === 'history' && (isMobile || (containerSize?.width ?? Infinity) < 1120);
+  const historyTimestampMs = viewMode === 'history' ? historyTimestamp?.getTime() ?? null : null;
+  const oldRealm = historyTimestampMs !== null && historyTimestampMs < ROL_UPDATE_CUTOFF_MS ? OLD_REALM : null;
 
   // Handle guild click to zoom to guild territories.
   // Searches the DISPLAYED territories: in history mode the guild's holdings
@@ -1960,7 +1361,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     startAnimatedTransform(newPosition, newScale);
   }, [displayTerritories, clampScale, startAnimatedTransform]);
 
-  // Region zoom presets (game coordinates: [minX, minZ, maxX, maxZ])
   // Region zoom presets — game coords [X, Z] where more negative Z = further north on map
   const REGION_BOUNDS: Record<string, { minX: number; minZ: number; maxX: number; maxZ: number }> = {
     Wynn:  { minX: -800, minZ: -2225, maxX: 1400, maxZ: -75 },
@@ -2012,16 +1412,9 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       {/* SSR-inlined: starts the territory fetch while the JS bundle is still
           downloading/parsing, instead of waiting for hydration. Consumed once
           by loadTerritories(). */}
-      <script dangerouslySetInnerHTML={{ __html:
+      {initialMode !== 'history' && <script dangerouslySetInnerHTML={{ __html:
         `window.__earlyTerritories=fetch('/api/territories',{headers:{'Accept':'application/json'}}).then(function(r){return r.ok?r.json():null}).catch(function(){return null});`
-      }} />
-      {/* Keeps the layout splash up until the active mode has territory data,
-          so first paint under the splash is the finished map */}
-      {(viewMode === 'live'
-        ? Object.keys(territories).length === 0
-        : !historyTerritories) && (
-        <div data-splash-hold="" hidden />
-      )}
+      }} />}
       <div style={{
         width: '100%',
         height: '100%',
@@ -2030,7 +1423,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
         alignItems: 'center',
         padding: '0.25rem'
       }}>
-        {/* Map Container */}
         <div
           ref={containerRef}
           className="map-container"
@@ -2046,107 +1438,85 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             // touch-action: none comes from .map-container so the browser
             // stops claiming pinch/pan before our handlers see them.
           }}
+          onPointerMove={(e) => {
+            const anchor = tooltipAnchorRef.current;
+            if (!anchor || e.pointerType === 'touch') return;
+            const left = e.clientX + 272 > window.innerWidth;
+            const up = e.clientY + 245 > window.innerHeight;
+            anchor.style.left = `${e.clientX + (left ? -12 : 12)}px`;
+            anchor.style.top = `${e.clientY + (up ? -12 : 12)}px`;
+            anchor.style.transform = `translate(${left ? '-100%' : '0'}, ${up ? '-100%' : '0'})`;
+          }}
           onMouseDown={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseDown(e);
             }
           }}
           onMouseMove={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseMove(e);
             }
           }}
           onMouseUp={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseUp();
             }
           }}
           onMouseLeave={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseUp();
             }
           }}
           onTouchStart={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchStart(e);
             }
           }}
           onTouchMove={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchMove(e);
             }
           }}
           onTouchEnd={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchEnd(e);
             }
           }}
         >
-          {/* Map and Territory Overlays (both transformed together) */}
           <div
+            ref={cameraRef}
+            className={isAnimating ? 'map-camera-animated' : undefined}
             style={{
               position: 'absolute',
-              transform: `translate(${position.x}px, ${position.y}px) scale(${scale})`,
+              display: pixiShowing ? 'none' : undefined,
               transformOrigin: '0 0',
-              width: mapDimensions.width,
-              height: mapDimensions.height,
-              transition: isAnimating ? 'transform 0.8s cubic-bezier(0.25, 0.1, 0.25, 1)' : 'none',
+              width: MAP_NATIVE_WIDTH,
+              height: MAP_NATIVE_HEIGHT,
               cursor: isDragging ? 'grabbing' : 'grab',
               // Hidden until the client restores the cached (or fitted)
               // transform — the SSR/pre-hydration paint would otherwise show
               // the raw untransformed map at native scale
-              visibility: isInitialized ? 'visible' : 'hidden',
+              visibility: 'hidden',
             }}
           >
-            {/* Low-res placeholder (~280KB) paints the map instantly; the
-                full-resolution image covers it once downloaded. Stays mounted
-                so the crossfade never shows the page background through. */}
-            <img
-              src="/images/map/fruma_map.preview.webp"
-              alt=""
-              aria-hidden="true"
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                imageRendering: 'crisp-edges',
-                userSelect: 'none',
-                pointerEvents: 'none',
-                width: mapDimensions.width,
-                height: mapDimensions.height,
-              }}
-              draggable={false}
-            />
             <img
               ref={mapImageRef}
               src="/images/map/fruma_map.v3.webp"
               alt="Wynncraft Map"
-              style={{
-                position: 'absolute',
-                left: 0,
-                top: 0,
-                imageRendering: 'crisp-edges',
-                userSelect: 'none',
-                pointerEvents: 'none',
-                width: mapDimensions.width,
-                height: mapDimensions.height,
-                opacity: fullMapLoaded ? 1 : 0,
-                transition: 'opacity 0.25s ease-out',
-              }}
-              onLoad={() => setFullMapLoaded(true)}
+              width={MAP_NATIVE_WIDTH}
+              height={MAP_NATIVE_HEIGHT}
+              fetchPriority="high"
+              decoding="async"
               draggable={false}
+              style={{
+                position: 'absolute', top: 0, left: 0,
+                pointerEvents: 'none', userSelect: 'none', imageRendering: 'crisp-edges', willChange: 'transform',
+              }}
             />
             {/* Old Realm of Light underlay — for pre-Jan-2021 history the
                 current map's new-RoL inset is covered with the page background
                 and the archived old-island render is drawn in its place */}
-            {viewMode === 'history' && historyTimestamp && historyTimestamp.getTime() < ROL_UPDATE_CUTOFF_MS && (
+            {oldRealm && (
               <>
                 <div style={{
                   position: 'absolute',
@@ -2159,6 +1529,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                   pointerEvents: 'none',
                 }} />
                 <img
+                  ref={oldRealmImageRef}
                   src="/images/map/old-realm-of-light.v1.webp"
                   alt=""
                   draggable={false}
@@ -2175,28 +1546,39 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                 />
               </>
             )}
-            {/* Territory Overlays - positioned in map pixel coordinates */}
-            {showTerritories && !showLandView && territoryEntries.map(([name, territory]) => (
-              <TerritoryOverlay
-                key={name}
-                name={name}
-                territory={territory}
-                scale={scale}
-                isDragging={isDragging}
-                onClick={handleTerritoryClick}
-                onMouseEnter={handleTerritoryHover}
-                onMouseLeave={handleTerritoryLeave}
-                guildColors={effectiveGuildColors}
-                showTimeOutlines={viewMode === 'live' && showTimeOutlines}
-                showResourceOutlines={viewMode === 'live' && showResourceOutlines}
-                showGuildNames={viewMode === 'live' || showGuildNames}
-                verboseData={verboseData?.[name] ?? null}
-                opaqueFill={opaqueFill}
-                fallbackColor={showFactions ? '#808080' : '#FFFFFF'}
-              />
-            ))}
-            {/* Land View Overlay - merged guild territories */}
-            {showTerritories && showLandView && viewMode === 'live' && (
+            {!pixiShowing && showTerritories && !landView && (
+              <svg
+                data-territory-layer
+                width={MAP_NATIVE_WIDTH}
+                height={MAP_NATIVE_HEIGHT}
+                shapeRendering="geometricPrecision"
+                textRendering="geometricPrecision"
+                style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 100 }}
+              >
+                {visibleTerritories.map(({ name, territory }) => (
+                  <TerritoryOverlay
+                    key={name}
+                    name={name}
+                    territory={territory}
+                    scale={scale}
+                    isDragging={isDragging}
+                    selected={name === selectedTerritoryName}
+                    hovered={name === hoveredTerritoryName && !isDragging}
+                    onClick={handleTerritoryClick}
+                    onMouseEnter={handleTerritoryHover}
+                    onMouseLeave={handleTerritoryLeave}
+                    guildColors={effectiveGuildColors}
+                    showTimeOutlines={viewMode === 'live' && showTimeOutlines}
+                    showResourceOutlines={viewMode === 'live' && showResourceOutlines}
+                    showGuildNames={viewMode === 'live' || showGuildNames}
+                    verboseData={verboseData?.[name] ?? null}
+                    opaqueFill={opaqueFill}
+                    fallbackColor={showFactions ? '#808080' : '#FFFFFF'}
+                  />
+                ))}
+              </svg>
+            )}
+            {!pixiShowing && showTerritories && landView && (
               <LandViewOverlay
                 territories={displayTerritories}
                 verboseData={verboseData}
@@ -2207,22 +1589,46 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                 opaqueFill={opaqueFill}
               />
             )}
-            {/* Trade routes - only show when enabled, territories are visible, and Land View is off.
-                Anchored to the DISPLAYED territories (historical snapshot in
-                history mode) and era-selected by timestamp — no routes render
-                before 1.20 introduced them (lib/trade-routes.ts). */}
-            {showTradeRoutes && showTerritories && !showLandView && (
+            {!pixiShowing && showTradeRoutes && showTerritories && !landView && (viewMode === 'live' || historyTimestampMs !== null) && (
               <TradeRoutesOverlay
                 territories={displayTerritories}
                 verboseData={verboseData}
-                timestampMs={viewMode === 'history' ? (historyTimestamp?.getTime() ?? null) : null}
+                timestampMs={historyTimestampMs}
               />
             )}
           </div>
 
-          {/* History loading overlay — shown when loading history data takes
-              more than a beat (see showHistoryLoadingOverlay's delay) */}
-          {showHistoryLoadingOverlay && (
+          {pixiEnabled && (
+            <PixiMap
+              imageRef={mapImageRef}
+              oldRealmImageRef={oldRealmImageRef}
+              oldRealm={oldRealm}
+              getView={getMapView}
+              onRenderer={handlePixiRenderer}
+              entries={territoryEntries}
+              territories={displayTerritories}
+              guildColors={effectiveGuildColors}
+              verboseData={verboseData}
+              showTerritories={showTerritories}
+              showTimeOutlines={viewMode === 'live' && showTimeOutlines}
+              showResources={viewMode === 'live' && showResourceOutlines}
+              showGuildNames={viewMode === 'live' || showGuildNames}
+              showTradeRoutes={showTradeRoutes}
+              isHistory={viewMode === 'history'}
+              historyTimestamp={historyTimestampMs}
+              landView={landView}
+              landClusters={pixiLandClusters}
+              fallbackColor={showFactions ? '#808080' : '#FFFFFF'}
+              opaqueFill={opaqueFill}
+              selectedName={selectedTerritoryName}
+              onHover={handleTerritoryHover}
+              onLeave={handleTerritoryLeave}
+              onSelect={handleTerritoryClick}
+              onHoverGuild={handleGuildHover}
+            />
+          )}
+
+          {showHistoryLoadingOverlay && historyOverlayWanted && (
             <div style={{
               position: 'absolute',
               inset: 0,
@@ -2284,8 +1690,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
           {viewMode === 'history' && historyTimestamp && (
             <WarStateBanner current={historyTimestamp} gaps={historyGapDates} onJump={handleJumpToDate} />
           )}
-          {/* Guild Land Tooltip - shown when hovering over land view polygons */}
-          {showLandView && hoveredGuildInfo && (
+          {landView && hoveredGuildInfo && (
             <div
               style={{
                 backgroundColor: 'var(--bg-card)',
@@ -2314,71 +1719,46 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             </div>
           )}
 
-          {/* Territory Hover Panel - simplified in history mode, full in live mode */}
-          {viewMode === 'history' && hoveredTerritory && (
-            <div style={{
-              minWidth: '160px',
-              maxWidth: '240px',
-              backgroundColor: 'var(--bg-card-solid)',
-              border: '2px solid var(--border-color)',
-              borderRadius: '0.5rem',
-              padding: '0.75rem 1rem',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-              pointerEvents: 'none',
-            }}>
-              <div style={{
-                fontWeight: 'bold',
-                fontSize: '1.1rem',
-                color: 'var(--text-primary)',
-                marginBottom: '0.25rem',
-              }}>
-                {hoveredTerritory.name}
-              </div>
-              <div style={{
-                fontSize: '0.9rem',
-                color: 'var(--text-secondary)',
-              }}>
-                {hoveredTerritory.territory.guild.name || 'Unclaimed'}
-                {hoveredTerritory.territory.guild.prefix && ` [${hoveredTerritory.territory.guild.prefix}]`}
-              </div>
-            </div>
-          )}
           </div>
-          {viewMode !== 'history' && !selectedTerritory && (
-            <TerritoryHoverPanel
-              territory={hoveredTerritory}
-              guildColors={effectiveGuildColors}
-              verboseData={hoveredTerritory ? verboseData?.[hoveredTerritory.name] ?? null : null}
-            />
-          )}
+          <div ref={tooltipAnchorRef} style={{ position: 'fixed', top: '1rem', left: '1rem', zIndex: 1002, pointerEvents: 'none' }}>
+            {hoveredTerritory && !isDragging && (
+              <TerritoryHoverPanel
+                name={hoveredTerritory.name}
+                territory={hoveredTerritory.territory}
+                verboseData={verboseData?.[hoveredTerritory.name]}
+                history={viewMode === 'history'}
+              />
+            )}
+          </div>
 
-          {/* Territory Info Panel - shown when a territory is clicked */}
+          <TerritorySearch names={searchableTerritories} onSelect={searchToTerritory} />
+
           <TerritoryInfoPanel
             selectedTerritory={selectedTerritory}
-            onClose={() => setSelectedTerritory(null)}
+            onClose={() => setSelectedTerritoryName(null)}
             panelId="territory-info-panel"
             guildColors={effectiveGuildColors}
-            territories={territories}
+            territories={displayTerritories}
             verboseData={verboseData}
             externalsData={externalsData}
+            history={viewMode === 'history'}
           />
           
-          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} guildColors={effectiveGuildColors} showLandView={showLandView} />
+          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} guildColors={effectiveGuildColors} showLandView={landView} />
 
-          {/* Zoom Controls */}
           <div style={{
             position: 'absolute',
-            bottom: '1rem',
+            top: compactHistoryTools ? '3.75rem' : undefined,
+            bottom: compactHistoryTools ? undefined : '1rem',
             left: '1rem',
             display: 'flex',
-            flexDirection: 'column',
+            flexDirection: compactHistoryTools ? 'row' : 'column',
             gap: '0.5rem',
             // Above the history panel (z-index 15): that panel is draggable and
             // wide, so it can sit over this column. The map's own chrome has to
             // stay reachable no matter where the user parks the panel.
             zIndex: 20
           }}>
-            {/* Region Zoom Button */}
             <div style={{ position: 'relative' }}>
               <button
                 onClick={() => setShowRegionMenu(prev => !prev)}
@@ -2413,9 +1793,9 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               {showRegionMenu && (
                 <div style={{
                   position: 'absolute',
-                  left: 'calc(100% + 0.5rem)',
-                  top: '50%',
-                  transform: 'translateY(-50%)',
+                  left: compactHistoryTools ? 0 : 'calc(100% + 0.5rem)',
+                  top: compactHistoryTools ? 'calc(100% + 0.5rem)' : '50%',
+                  transform: compactHistoryTools ? undefined : 'translateY(-50%)',
                   display: 'flex',
                   gap: '0.375rem',
                 }}>
@@ -2544,8 +1924,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             
           </div>
 
-          {/* Factions Panel - positioned above bottom-right controls.
-              Mounted on first open so its chunk stays out of the initial load. */}
           {showFactions && <FactionPanel
             isOpen={showFactions}
             onClose={() => setShowFactions(false)}
@@ -2554,7 +1932,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             availableGuilds={availableGuilds}
           />}
 
-          {/* Chronicle Panel — alliances & events at the shown moment */}
           {showChronicle && <ChroniclePanel
             isOpen={showChronicle}
             onClose={() => setShowChronicle(false)}
@@ -2565,13 +1942,12 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             containerBounds={containerSize}
           />}
 
-          {/* Conflict Finder Panel */}
           {showConflictFinder && <ConflictFinder
             isOpen={showConflictFinder}
             onClose={() => setShowConflictFinder(false)}
-            exchangeStore={exchangeStoreRef.current}
+            exchangeStore={null}
             ensureExchangeData={ensureExchangeData}
-            loadProgress={historyLoadProgress}
+            loadProgress={archiveProgress}
             onJumpToTime={handleConflictJump}
             onCreateFactions={(factionGuilds) => {
               const factionColors = ["#1e88e5", "#e53935", "#43a047", "#fb8c00"];
@@ -2589,7 +1965,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             }}
           />}
 
-          {/* Bottom Right Controls Container - Mode selector + Factions + Settings */}
           <div style={{
             position: 'absolute',
             bottom: '1rem',
@@ -2598,18 +1973,14 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             flexDirection: 'row',
             alignItems: 'flex-end',
             gap: '0.5rem',
-            // Was 15 — the same as the history panel, which renders later and so
-            // won the tie and swallowed clicks on Live/History/Factions.
             zIndex: 20,
           }}>
-            {/* Mode Selector - always to the left */}
             <MapModeSelector
               mode={viewMode}
               onModeChange={handleModeChange}
-              historyAvailable={!!historyBounds}
+              onHistoryIntent={viewMode === 'live' ? preloadHistory : undefined}
             />
 
-            {/* Chronicle Button — community alliances & events layer */}
             <button
               data-testid="chronicle-toggle"
               data-tour="chronicle-toggle"
@@ -2652,7 +2023,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               <BookOpen size={20} strokeWidth={2} />
             </button>
 
-            {/* Factions Button */}
             <button
               data-tour="factions-toggle"
               onClick={() => {
@@ -2694,11 +2064,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               <Flag size={20} strokeWidth={2} />
             </button>
 
-            {/* Conflict Finder entry point removed for now — the panel code and
-                its wiring (showConflictFinder, ensureExchangeData, handleConflictJump)
-                are kept so it can be re-added later. */}
 
-            {/* Settings Button or Panel */}
             {showSettings ? (
               <MapSettings
                 isOpen={showSettings}
@@ -2756,15 +2122,12 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
         </div>
 
-        {/* History Controls - Outside the overflow:hidden map container so tooltip isn't clipped */}
         {viewMode === 'history' && historyBounds && historyTimestamp && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
             style={{
               position: 'absolute',
-              // On a phone the panel is full width, so it would sit under the
-              // Live/History toolbar rather than beside it.
-              bottom: isMobile ? '4.5rem' : '1.25rem',
+              bottom: '4.5rem',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 15,
@@ -2794,14 +2157,12 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               isConflictFocused={isConflictFocused}
               onConflictFocusToggle={() => setIsConflictFocused(prev => !prev)}
               seasons={seasons}
-              loadProgress={historyLoadProgress}
               eventMarkers={chronicleEventMarkers}
               allianceSpans={chronicleAllianceSpans}
             />
           </div>
         )}
 
-        {/* First-visit tour of the history view */}
         <OnboardingTour {...tour} />
       </div>
     </main>
