@@ -38,7 +38,7 @@ function TerritoryHoverPanel({ name, territory, verboseData, history }: {
       </div>
       <div style={{ fontSize: '0.8rem', marginTop: '0.2rem' }}>
         <span style={{ color: 'var(--text-secondary)' }}>Defense</span>{' '}
-        {defense ? <strong className="map-defense-rating" data-tier={defense.tier}>{defense.tier}</strong> : 'Unavailable'}
+        {defense ? <strong className="map-rating" data-tier={defense.tier}>{defense.tier}</strong> : 'Unavailable'}
       </div>
     </div>
   );

@@ -323,6 +323,7 @@ test.describe('map page — performance budgets', () => {
       await expect(tooltip.getByRole('rowheader', { name: 'emeralds' })).toHaveCSS('color', 'rgb(85, 255, 85)');
       await expect(tooltip.getByRole('rowheader', { name: 'ore' })).toHaveCount(0);
       await expect(tooltip).toContainText('Treasury High');
+      await expect(tooltip.getByText('High', { exact: true })).toHaveCSS('color', 'rgb(255, 85, 85)');
       await expect(tooltip).toContainText('Defense Very High');
       await expect(tooltip.getByText('Very High', { exact: true })).toHaveCSS('color', 'rgb(170, 0, 0)');
       if (renderer === 'svg') await expect(tile).toHaveAttribute('data-highlight', 'hover');

@@ -2021,33 +2021,11 @@ body.site-fixed-bg-active > footer {
   --bg-secondary: var(--bg-card-solid-hover);
 }
 
-.map-container {
-  --map-rating-very-low: #1b653e;
-  --map-rating-low: #455e16;
-  --map-rating-medium: #785800;
-  --map-rating-high: #96420e;
-  --map-rating-very-high: #a62130;
-}
-
-[data-theme="dark"] .map-container {
-  --map-rating-very-low: #68e2a5;
-  --map-rating-low: #bbdf6d;
-  --map-rating-medium: #ffde76;
-  --map-rating-high: #ffac76;
-  --map-rating-very-high: #ff8e9b;
-}
-
-.map-rating[data-tier="Very Low"] { color: var(--map-rating-very-low); }
-.map-rating[data-tier="Low"] { color: var(--map-rating-low); }
-.map-rating[data-tier="Medium"] { color: var(--map-rating-medium); }
-.map-rating[data-tier="High"] { color: var(--map-rating-high); }
-.map-rating[data-tier="Very High"] { color: var(--map-rating-very-high); }
-
-.map-defense-rating[data-tier="Very Low"] { color: #00aa00; }
-.map-defense-rating[data-tier="Low"] { color: #55ff55; }
-.map-defense-rating[data-tier="Medium"] { color: #ffff55; }
-.map-defense-rating[data-tier="High"] { color: #ff5555; }
-.map-defense-rating[data-tier="Very High"] { color: #aa0000; }
+.map-rating[data-tier="Very Low"] { color: #00aa00; }
+.map-rating[data-tier="Low"] { color: #55ff55; }
+.map-rating[data-tier="Medium"] { color: #ffff55; }
+.map-rating[data-tier="High"] { color: #ff5555; }
+.map-rating[data-tier="Very High"] { color: #aa0000; }
 
 :root:not([data-theme="dark"]) .map-resource-label {
   text-shadow: -1px 0 #1e293b, 1px 0 #1e293b, 0 -1px #1e293b, 0 1px #1e293b;
