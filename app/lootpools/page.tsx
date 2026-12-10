@@ -25,6 +25,7 @@ interface LootRegion {
     Item: string;
     Tracker: string;
   };
+  Amounts?: { [itemName: string]: number };
 }
 
 interface LootData {
@@ -435,6 +436,7 @@ function LootrunColumn({ regionName, regionData, icons }: {
           
           return allItems.map((item: string, index: number) => {
             const isShiny = item === shinyItem;
+            const amount = isShiny ? 1 : regionData.Amounts?.[item] || 1;
             const itemIsWard = isWard(item);
             const wardColor = getWardColor(item);
             return (
@@ -504,6 +506,27 @@ function LootrunColumn({ regionName, regionData, icons }: {
                 />
               )}
             </div>
+
+            {/* Minecraft-style stack count over the icon's bottom-right corner, as in the bot's image */}
+            {amount > 1 && (
+              <span
+                className="lootpool-entry-stack"
+                aria-label={`${amount} in the pool`}
+                style={{
+                  position: 'absolute',
+                  left: 'calc(var(--lootpool-entry-padding) + 22px)',
+                  top: 'calc(var(--lootpool-entry-padding) + 22px)',
+                  transform: 'translate(-100%, -100%)',
+                  fontSize: '0.75rem',
+                  lineHeight: 1,
+                  color: '#ffffff',
+                  textShadow: '1px 1px 0 #3f3f3f, -1px 0 0 #141414, 0 -1px 0 #141414, 1px 0 0 #141414, 0 1px 0 #141414',
+                  pointerEvents: 'none'
+                }}
+              >
+                {amount}
+              </span>
+            )}
 
             {/* Shiny indicator */}
             {isShiny && (

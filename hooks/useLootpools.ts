@@ -13,6 +13,7 @@ interface LootRegion {
     Item: string;
     Tracker: string;
   };
+  Amounts?: { [itemName: string]: number };
 }
 
 interface LootData {
@@ -29,6 +30,7 @@ interface RawLootItem {
   type?: string;
   itemType?: string;
   shiny?: boolean;
+  amount?: number;
   shinyStat?: {
     statType?: {
       displayName?: string;
@@ -159,7 +161,7 @@ function normalizeLegacyRaidKeys(data: LootData): LootData {
   };
 }
 
-function normalizeLootruns(data: unknown): LootData | null {
+export function normalizeLootruns(data: unknown): LootData | null {
   if (!isRawLootPayload(data)) {
     return data ? data as LootData : null;
   }
@@ -175,6 +177,7 @@ function normalizeLootruns(data: unknown): LootData | null {
   for (const row of rows) {
     const key = regionKey(row);
     const region: LootRegion = {};
+    const amounts: Record<string, number> = {};
 
     for (const group of row.region_items || []) {
       if (group.group === 'Shiny') {
@@ -190,7 +193,16 @@ function normalizeLootruns(data: unknown): LootData | null {
 
       for (const item of group.loot_items || []) {
         addItem(region, getLootrunItemRarity(group, item), item.name);
+        // An amount above 1 means that many separate slots in the in-game pool, e.g. two Corkian Simulators.
+        if (item.name) {
+          amounts[item.name] = (amounts[item.name] || 0) + Math.max(item.amount || 1, 1);
+        }
       }
+    }
+
+    const stacked = Object.entries(amounts).filter(([, amount]) => amount > 1);
+    if (stacked.length > 0) {
+      region.Amounts = Object.fromEntries(stacked);
     }
 
     Loot[key] = region;
