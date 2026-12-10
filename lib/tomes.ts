@@ -117,8 +117,8 @@ const PRIORITY_EMOJI: Record<TomePriority, string> = { very_high: '❤️', high
 export const QUEUE_TEXT_LIMIT = 3900;
 
 /**
- * The queue as a panel's {{tome_queue}} shows it: one line a member per section,
- * in serving order, leaving out who a give skips. The bot draws the real one,
+ * The queue as a panel's {{tome_queue}} shows it: one line per member and priority
+ * in each section, in serving order, leaving out who a give skips. The bot draws the real one,
  * with a mention for each linked member; this is the editor's preview, which
  * writes those as @IGN because it can't look members up. Keep in step with
  * queue_text in Tort-Reborn/Helpers/tomes.py (the tests of both check the same table).
@@ -126,22 +126,24 @@ export const QUEUE_TEXT_LIMIT = 3900;
 export function queueText(requests: OpenRequest[]): string {
   const rows = requests.filter(r => r.bucket !== 'dormant' && r.in_guild && r.count > r.given).sort(servingOrder);
   if (!rows.length) return 'Nothing is waiting.';
-  // A heading per bucket in serving order; under it one line a member, with the
-  // heart of their highest priority there (rows are in serving order, so the first seen).
-  const sections = new Map<TomeBucket, Map<string, { n: number; priority: TomePriority }>>();
+  // A heading per bucket in serving order; under it one line per member and
+  // priority, with that priority's heart, so a member with requests at two
+  // priorities shows on two lines, each where it is served.
+  const sections = new Map<TomeBucket, Map<string, { who: string; n: number; priority: TomePriority }>>();
   for (const r of rows) {
     if (!sections.has(r.bucket)) sections.set(r.bucket, new Map());
-    const members = sections.get(r.bucket)!;
+    const here = sections.get(r.bucket)!;
     const who = r.discord_id ? `@${r.ign}` : `\`${r.ign}\``;
-    const m = members.get(who);
-    if (m) m.n += r.count - r.given;
-    else members.set(who, { n: r.count - r.given, priority: r.priority });
+    const key = `${who}\u0000${r.priority}`;
+    const line = here.get(key);
+    if (line) line.n += r.count - r.given;
+    else here.set(key, { who, n: r.count - r.given, priority: r.priority });
   }
 
   const lines: { text: string; ign?: string; tomes: number }[] = [];
-  for (const [bucket, members] of sections) {
+  for (const [bucket, here] of sections) {
     lines.push({ text: `\n__**${BUCKETS.find(b => b.key === bucket)!.label}**__`, tomes: 0 });
-    for (const [who, m] of members) lines.push({ text: `${PRIORITY_EMOJI[m.priority]} ${who}: ${m.n}`, ign: who, tomes: m.n });
+    for (const m of here.values()) lines.push({ text: `${PRIORITY_EMOJI[m.priority]} ${m.who}: ${m.n}`, ign: m.who, tomes: m.n });
   }
   let text = '';
   for (let i = 0; i < lines.length; i++) {
