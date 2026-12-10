@@ -1,0 +1,731 @@
+{
+  "chests": {
+    "lootrun": {
+      "src": "/images/lootpool/chest-lootrun.png",
+      "width": 184,
+      "height": 185,
+      "slotX": 12,
+      "slotY": 99,
+      "bannerTop": 10,
+      "columns": 9,
+      "rows": 4
+    },
+    "raid": {
+      "src": "/images/lootpool/chest-raid.png",
+      "width": 204,
+      "height": 228,
+      "slotX": 22,
+      "slotY": 160,
+      "bannerTop": 53,
+      "columns": 9,
+      "rows": 3
+    }
+  },
+  "banners": {
+    "Canyon of the Lost Excursion (South)": {
+      "src": "/images/lootpool/banner/canyon-of-the-lost-excursion-south.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Corkus Traversal": {
+      "src": "/images/lootpool/banner/the-corkus-traversal.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Molten Heights Hike": {
+      "src": "/images/lootpool/banner/molten-heights-hike.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Sky Islands Exploration": {
+      "src": "/images/lootpool/banner/sky-islands-exploration.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Silent Expanse Expedition": {
+      "src": "/images/lootpool/banner/silent-expanse-expedition.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Fruma Foray (East)": {
+      "src": "/images/lootpool/banner/the-fruma-foray-east.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Fruma Foray (West)": {
+      "src": "/images/lootpool/banner/the-fruma-foray-west.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Canyon of the Lost Excursion (North)": {
+      "src": "/images/lootpool/banner/canyon-of-the-lost-excursion-north.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Nest of the Grootslangs": {
+      "src": "/images/lootpool/banner/nest-of-the-grootslangs.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "Orphion's Nexus of Light": {
+      "src": "/images/lootpool/banner/orphions-nexus-of-light.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Canyon Colossus": {
+      "src": "/images/lootpool/banner/the-canyon-colossus.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Nameless Anomaly": {
+      "src": "/images/lootpool/banner/the-nameless-anomaly.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    },
+    "The Wartorn Palace": {
+      "src": "/images/lootpool/banner/the-wartorn-palace.png",
+      "width": 144,
+      "height": 31,
+      "offsetY": 0
+    }
+  },
+  "gui": {
+    "switch-idle": {
+      "src": "/images/lootpool/gui/switch-idle.png",
+      "width": 48,
+      "height": 20
+    },
+    "switch-hover": {
+      "src": "/images/lootpool/gui/switch-hover.png",
+      "width": 48,
+      "height": 20
+    },
+    "switch-active": {
+      "src": "/images/lootpool/gui/switch-active.png",
+      "width": 48,
+      "height": 19
+    },
+    "nav": {
+      "src": "/images/lootpool/gui/nav.png",
+      "width": 16,
+      "height": 16
+    },
+    "nav-press": {
+      "src": "/images/lootpool/gui/nav-press.png",
+      "width": 16,
+      "height": 15
+    },
+    "nav-disabled": {
+      "src": "/images/lootpool/gui/nav-disabled.png",
+      "width": 16,
+      "height": 15
+    },
+    "arrow-left": {
+      "src": "/images/lootpool/gui/arrow-left.png",
+      "width": 6,
+      "height": 10
+    },
+    "arrow-right": {
+      "src": "/images/lootpool/gui/arrow-right.png",
+      "width": 6,
+      "height": 10
+    },
+    "shiny": {
+      "src": "/images/lootpool/gui/shiny.png",
+      "width": 16,
+      "height": 80
+    }
+  },
+  "tiers": {
+    "mythic": {
+      "tab": "/images/lootpool/gui/tab-mythic.png",
+      "color": "#821e82"
+    },
+    "fabled": {
+      "tab": "/images/lootpool/gui/tab-fabled.png",
+      "color": "#ff5555"
+    },
+    "legendary": {
+      "tab": "/images/lootpool/gui/tab-legendary.png",
+      "color": "#55ffff"
+    },
+    "rare": {
+      "tab": "/images/lootpool/gui/tab-rare.png",
+      "color": "#ff55ff"
+    },
+    "unique": {
+      "tab": "/images/lootpool/gui/tab-unique.png",
+      "color": "#e6e632"
+    },
+    "set": {
+      "tab": "/images/lootpool/gui/tab-set.png",
+      "color": "#55ff55"
+    }
+  },
+  "glyphs": {
+    "e000": {
+      "src": "/images/lootpool/glyphs/e000.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e001": {
+      "src": "/images/lootpool/glyphs/e001.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e002": {
+      "src": "/images/lootpool/glyphs/e002.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e003": {
+      "src": "/images/lootpool/glyphs/e003.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e004": {
+      "src": "/images/lootpool/glyphs/e004.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e005": {
+      "src": "/images/lootpool/glyphs/e005.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e006": {
+      "src": "/images/lootpool/glyphs/e006.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e007": {
+      "src": "/images/lootpool/glyphs/e007.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e008": {
+      "src": "/images/lootpool/glyphs/e008.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e009": {
+      "src": "/images/lootpool/glyphs/e009.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00a": {
+      "src": "/images/lootpool/glyphs/e00a.png",
+      "width": 14,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00b": {
+      "src": "/images/lootpool/glyphs/e00b.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00c": {
+      "src": "/images/lootpool/glyphs/e00c.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00d": {
+      "src": "/images/lootpool/glyphs/e00d.png",
+      "width": 8,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00e": {
+      "src": "/images/lootpool/glyphs/e00e.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e00f": {
+      "src": "/images/lootpool/glyphs/e00f.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e010": {
+      "src": "/images/lootpool/glyphs/e010.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e011": {
+      "src": "/images/lootpool/glyphs/e011.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e012": {
+      "src": "/images/lootpool/glyphs/e012.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e013": {
+      "src": "/images/lootpool/glyphs/e013.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e014": {
+      "src": "/images/lootpool/glyphs/e014.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e015": {
+      "src": "/images/lootpool/glyphs/e015.png",
+      "width": 8,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e016": {
+      "src": "/images/lootpool/glyphs/e016.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e017": {
+      "src": "/images/lootpool/glyphs/e017.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e018": {
+      "src": "/images/lootpool/glyphs/e018.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e019": {
+      "src": "/images/lootpool/glyphs/e019.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01a": {
+      "src": "/images/lootpool/glyphs/e01a.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01b": {
+      "src": "/images/lootpool/glyphs/e01b.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01c": {
+      "src": "/images/lootpool/glyphs/e01c.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01d": {
+      "src": "/images/lootpool/glyphs/e01d.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01e": {
+      "src": "/images/lootpool/glyphs/e01e.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e01f": {
+      "src": "/images/lootpool/glyphs/e01f.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e020": {
+      "src": "/images/lootpool/glyphs/e020.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e021": {
+      "src": "/images/lootpool/glyphs/e021.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e022": {
+      "src": "/images/lootpool/glyphs/e022.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e023": {
+      "src": "/images/lootpool/glyphs/e023.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e024": {
+      "src": "/images/lootpool/glyphs/e024.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e025": {
+      "src": "/images/lootpool/glyphs/e025.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e026": {
+      "src": "/images/lootpool/glyphs/e026.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e027": {
+      "src": "/images/lootpool/glyphs/e027.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e028": {
+      "src": "/images/lootpool/glyphs/e028.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e029": {
+      "src": "/images/lootpool/glyphs/e029.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02a": {
+      "src": "/images/lootpool/glyphs/e02a.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02b": {
+      "src": "/images/lootpool/glyphs/e02b.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02c": {
+      "src": "/images/lootpool/glyphs/e02c.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02d": {
+      "src": "/images/lootpool/glyphs/e02d.png",
+      "width": 6,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02e": {
+      "src": "/images/lootpool/glyphs/e02e.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e02f": {
+      "src": "/images/lootpool/glyphs/e02f.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e030": {
+      "src": "/images/lootpool/glyphs/e030.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e031": {
+      "src": "/images/lootpool/glyphs/e031.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e032": {
+      "src": "/images/lootpool/glyphs/e032.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e033": {
+      "src": "/images/lootpool/glyphs/e033.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e034": {
+      "src": "/images/lootpool/glyphs/e034.png",
+      "width": 7,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e035": {
+      "src": "/images/lootpool/glyphs/e035.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e036": {
+      "src": "/images/lootpool/glyphs/e036.png",
+      "width": 6,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e037": {
+      "src": "/images/lootpool/glyphs/e037.png",
+      "width": 7,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e038": {
+      "src": "/images/lootpool/glyphs/e038.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e039": {
+      "src": "/images/lootpool/glyphs/e039.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03a": {
+      "src": "/images/lootpool/glyphs/e03a.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03b": {
+      "src": "/images/lootpool/glyphs/e03b.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03c": {
+      "src": "/images/lootpool/glyphs/e03c.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03d": {
+      "src": "/images/lootpool/glyphs/e03d.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03e": {
+      "src": "/images/lootpool/glyphs/e03e.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e03f": {
+      "src": "/images/lootpool/glyphs/e03f.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e040": {
+      "src": "/images/lootpool/glyphs/e040.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e041": {
+      "src": "/images/lootpool/glyphs/e041.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e042": {
+      "src": "/images/lootpool/glyphs/e042.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e043": {
+      "src": "/images/lootpool/glyphs/e043.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e044": {
+      "src": "/images/lootpool/glyphs/e044.png",
+      "width": 8,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e045": {
+      "src": "/images/lootpool/glyphs/e045.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e046": {
+      "src": "/images/lootpool/glyphs/e046.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e047": {
+      "src": "/images/lootpool/glyphs/e047.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e048": {
+      "src": "/images/lootpool/glyphs/e048.png",
+      "width": 8,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e049": {
+      "src": "/images/lootpool/glyphs/e049.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04a": {
+      "src": "/images/lootpool/glyphs/e04a.png",
+      "width": 8,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04b": {
+      "src": "/images/lootpool/glyphs/e04b.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04c": {
+      "src": "/images/lootpool/glyphs/e04c.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04d": {
+      "src": "/images/lootpool/glyphs/e04d.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04e": {
+      "src": "/images/lootpool/glyphs/e04e.png",
+      "width": 16,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e04f": {
+      "src": "/images/lootpool/glyphs/e04f.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e050": {
+      "src": "/images/lootpool/glyphs/e050.png",
+      "width": 12,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e051": {
+      "src": "/images/lootpool/glyphs/e051.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e052": {
+      "src": "/images/lootpool/glyphs/e052.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e053": {
+      "src": "/images/lootpool/glyphs/e053.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e054": {
+      "src": "/images/lootpool/glyphs/e054.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e055": {
+      "src": "/images/lootpool/glyphs/e055.png",
+      "width": 9,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e056": {
+      "src": "/images/lootpool/glyphs/e056.png",
+      "width": 7,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e057": {
+      "src": "/images/lootpool/glyphs/e057.png",
+      "width": 7,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e05c": {
+      "src": "/images/lootpool/glyphs/e05c.png",
+      "width": 13,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e05d": {
+      "src": "/images/lootpool/glyphs/e05d.png",
+      "width": 14,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e05e": {
+      "src": "/images/lootpool/glyphs/e05e.png",
+      "width": 10,
+      "height": 16,
+      "lineHeight": 10
+    },
+    "e05f": {
+      "src": "/images/lootpool/glyphs/e05f.png",
+      "width": 11,
+      "height": 16,
+      "lineHeight": 10
+    }
+  }
+}

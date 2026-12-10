@@ -1,7 +1,7 @@
 // Tower stats by level (0-11) - actual values at each level
 export const TOWER_STATS = {
   // Health values per level
-  health: [300000, 450000, 600000, 750000, 960000, 1200000, 1500000, 1860000, 2220000, 2580000, 2940000, 3300000],
+  health: [300000, 450000, 600000, 750000, 960000, 1200000, 1500000, 1800000, 2160000, 2280000, 2580000, 2820000],
   // Defense percentages per level
   defense: [0.10, 0.40, 0.55, 0.625, 0.70, 0.75, 0.79, 0.82, 0.84, 0.86, 0.88, 0.90],
   // Damage min values per level
@@ -9,7 +9,7 @@ export const TOWER_STATS = {
   // Damage max values per level
   damageMax: [1500, 2100, 2700, 3300, 3900, 4500, 5100, 5700, 6300, 6900, 7500, 8100],
   // Attack speed multipliers per level
-  attackSpeed: [0.5, 0.75, 1.0, 1.25, 1.6, 2.0, 2.5, 3.0, 3.6, 3.8, 4.2, 4.7]
+  attackSpeed: [0.5, 0.75, 1.0, 1.25, 1.61, 2.0, 2.5, 3.0, 3.6, 3.8, 4.2, 4.7]
 };
 
 // Aura cooldown by level (0-3), 0 = disabled
@@ -45,38 +45,25 @@ export function calculateEffectiveHP(
   isHQ: boolean,
   externals: number
 ): number {
-  const health = TOWER_STATS.health[healthLevel];
+  const health = calculateTotalHP(healthLevel, connections, isHQ, externals);
   const defense = TOWER_STATS.defense[defenseLevel];
-  const connectionBonus = calculateConnectionBonus(connections);
-  const hqBonus = calculateHQBonus(isHQ, externals, connections);
-
-  // EHP = health / (1 - defense) × bonuses
-  const effectiveHP = (health / (1 - defense)) * connectionBonus * hqBonus;
-  return Math.round(effectiveHP);
+  return Math.floor(health * 100 / (100 - defense * 100));
 }
 
-// Calculate average DPS
-// Avg DPS = ((damageMin + damageMax) / 2) × attackSpeed × connection bonus × HQ bonus
-export function calculateAvgDPS(
+export function calculateTowerDPS(
   damageLevel: number,
   attackSpeedLevel: number,
   connections: number,
   isHQ: boolean,
   externals: number
-): number {
-  const damageMin = TOWER_STATS.damageMin[damageLevel];
-  const damageMax = TOWER_STATS.damageMax[damageLevel];
+): { min: number; max: number } {
+  const { min, max } = calculateTotalDamage(damageLevel, connections, isHQ, externals);
   const attackSpeed = TOWER_STATS.attackSpeed[attackSpeedLevel];
-  const connectionBonus = calculateConnectionBonus(connections);
-  const hqBonus = calculateHQBonus(isHQ, externals, connections);
-
-  const avgDamage = (damageMin + damageMax) / 2;
-  const dps = avgDamage * attackSpeed * connectionBonus * hqBonus;
-  return Math.round(dps * 100) / 100;
+  return { min: Math.floor(min * attackSpeed), max: Math.floor(max * attackSpeed) };
 }
 
 // Calculate defense index based on upgrade levels
-// Formula: (Damage + Attack + Health + Defence) + Aura + (5 * IF(Aura > 0)) + Volley + (3 * IF(Volley > 0))
+// Formula: (Damage + Attack + Health + Defense) + Aura + (5 * IF(Aura > 0)) + Volley + (3 * IF(Volley > 0))
 export function calculateDefenseIndex(
   damageLevel: number,
   attackLevel: number,
@@ -204,7 +191,7 @@ export function getHealthDisplay(level: number): string {
 
 // Get defense display value as percentage
 export function getDefenseDisplay(level: number): string {
-  return `${Math.round(TOWER_STATS.defense[level] * 100)}%`;
+  return `${(TOWER_STATS.defense[level] * 100).toLocaleString('en-US', { maximumFractionDigits: 2 })}%`;
 }
 
 // Get damage range display

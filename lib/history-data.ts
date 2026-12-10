@@ -36,6 +36,7 @@ export interface ParsedSnapshot {
 export interface HistoryBounds {
   earliest: string;
   latest: string;
+  recordedFrom?: string;
   gaps?: Array<{ start: string; end: string }>;
   initialOwners?: Array<{ territory: string; guild: string }>;
 }
@@ -225,46 +226,9 @@ export function buildExchangeStore(data: ExchangeEventData): ExchangeStore {
   // The per-territory arrays ARE in order because we iterated the globally-
   // sorted events array — so no extra sort needed.
 
-  // Classify each territory's era using both name-based knowledge and
-  // exchange timestamps.  Name-based rules take priority:
-  //   - Territories in OLD_TERRITORY_NAMES were removed in Rekindled World → 'old'
-  //   - Remaining territories: data-driven from exchange timestamps, but
-  //     if classified as 'both', verify the old-era data is substantial
-  //     (not just a few stray events from bad backfill data).
-  const REKINDLED_CUTOFF_SEC = Math.floor(REKINDLED_WORLD_CUTOFF_MS / 1000);
-  const territoryEras: Array<'old' | 'new' | 'both'> = new Array(data.territories.length);
-  for (let i = 0; i < territoryEvents.length; i++) {
-    const terrName = data.territories[i];
-
-    // Name-based override: territories explicitly removed in Rekindled World
-    if (OLD_TERRITORY_NAMES.has(terrName)) {
-      territoryEras[i] = 'old';
-      continue;
-    }
-
-    // Data-driven classification for current-era territory names
-    let oldCount = 0, newCount = 0;
-    for (const [sec] of territoryEvents[i]) {
-      if (sec < REKINDLED_CUTOFF_SEC) oldCount++;
-      else newCount++;
-    }
-
-    if (oldCount > 0 && newCount > 0) {
-      // Has exchanges on both sides.  If the old-era count is very small
-      // relative to total (< 5% and fewer than 5 events), it's likely from
-      // bad backfill data — treat as new-era-only.
-      const total = oldCount + newCount;
-      if (oldCount < 5 && oldCount / total < 0.05) {
-        territoryEras[i] = 'new';
-      } else {
-        territoryEras[i] = 'both';
-      }
-    } else if (oldCount > 0) {
-      territoryEras[i] = 'old';
-    } else {
-      territoryEras[i] = 'new';
-    }
-  }
+  const territoryEras = territoryEvents.map((events, index) =>
+    classifyTerritoryEra(data.territories[index], events),
+  );
 
   // Compute the earliest exchange timestamp across all territories
   let dataStartSec = Infinity;
@@ -276,29 +240,29 @@ export function buildExchangeStore(data: ExchangeEventData): ExchangeStore {
   return { data, territoryEvents, territoryEras, abbrevs, dataStartSec };
 }
 
-/**
- * Binary search for the last event at or before `targetSec` in a
- * sorted [unixSec, guildIdx][] array.  Returns the guild index,
- * or -1 if no event exists at or before targetSec.
- */
-function lastEventBefore(
-  events: Array<[number, number]>,
-  targetSec: number,
-): number {
-  if (events.length === 0) return -1;
+const REKINDLED_CUTOFF_SEC = Math.floor(REKINDLED_WORLD_CUTOFF_MS / 1000);
 
+function firstEventAfter(events: Array<[number, number]>, targetSec: number): number {
   let lo = 0;
   let hi = events.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    if (events[mid][0] <= targetSec) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
+    if (events[mid][0] <= targetSec) lo = mid + 1;
+    else hi = mid;
   }
-  // lo is now the first index > targetSec, so lo-1 is the last ≤ targetSec
-  return lo > 0 ? events[lo - 1][1] : -1;
+  return lo;
+}
+
+function classifyTerritoryEra(name: string, events: Array<[number, number]>): ExchangeStore['territoryEras'][number] {
+  if (OLD_TERRITORY_NAMES.has(name)) return 'old';
+  const oldCount = firstEventAfter(events, REKINDLED_CUTOFF_SEC - 1);
+  if (oldCount === 0) return 'new';
+  if (oldCount === events.length) return 'old';
+  return oldCount < 5 && oldCount / events.length < 0.05 ? 'new' : 'both';
+}
+
+function lastEventBefore(events: Array<[number, number]>, targetSec: number): number {
+  return events[firstEventAfter(events, targetSec) - 1]?.[1] ?? -1;
 }
 
 /** Pre-built lookup for initial owners (territory name → {guild, prefix}). */
@@ -355,6 +319,7 @@ export function buildSnapshotAt(
   store: ExchangeStore,
   timestamp: Date,
   initialOwners?: InitialOwnerMap,
+  recordedFromSec = store.dataStartSec,
 ): ParsedSnapshot | null {
   const targetSec = Math.floor(timestamp.getTime() / 1000);
   const targetMs = timestamp.getTime();
@@ -388,7 +353,7 @@ export function buildSnapshotAt(
       // never be backfilled — it simply didn't exist yet.
       if (events.length > 0) {
         const ONE_YEAR_SEC = 365 * 24 * 60 * 60;
-        if (events[0][0] - store.dataStartSec > ONE_YEAR_SEC) continue;
+        if (events[0][0] - recordedFromSec > ONE_YEAR_SEC) continue;
       }
 
       let backfillGIdx = -1;
@@ -464,8 +429,10 @@ export interface RangedExchangeEventData {
  * so that `lastEventBefore()` picks them up for any timestamp within the range.
  * Then delegates to the existing `buildExchangeStore()`.
  */
-export function buildExchangeStoreFromRanged(data: RangedExchangeEventData): ExchangeStore {
-  const startSec = Math.floor(new Date(data.earliest).getTime() / 1000) - 1;
+export function buildExchangeStoreFromRanged(data: RangedExchangeEventData, rangeStartMs?: number): ExchangeStore {
+  const startSec = rangeStartMs === undefined
+    ? Math.floor(Date.parse(data.earliest) / 1000) - 1
+    : Math.floor(rangeStartMs / 1000);
 
   // Synthetic events from initial state (ownership at range start)
   const syntheticEvents: number[][] = data.initialState.map(
@@ -550,6 +517,22 @@ export function combineRangedEventData(list: RangedExchangeEventData[]): RangedE
   };
 }
 
+function mergeChronological<T extends number[]>(existing: T[], incoming: T[]): T[] {
+  if (incoming.length === 0) return existing;
+  if (existing.length === 0) return incoming;
+  if (existing[existing.length - 1][0] <= incoming[0][0]) return existing.concat(incoming);
+  if (incoming[incoming.length - 1][0] < existing[0][0]) return incoming.concat(existing);
+
+  const events: T[] = new Array(existing.length + incoming.length);
+  let i = 0, j = 0, k = 0;
+  while (i < existing.length && j < incoming.length) {
+    events[k++] = existing[i][0] <= incoming[j][0] ? existing[i++] : incoming[j++];
+  }
+  while (i < existing.length) events[k++] = existing[i++];
+  while (j < incoming.length) events[k++] = incoming[j++];
+  return events;
+}
+
 /**
  * Merge a new ranged response into an existing ExchangeStore.
  *
@@ -604,17 +587,21 @@ export function mergeExchangeStores(
     incomingEvents[w++] = [sec, terrMap[tIdx], guildMap[gIdx]];
   }
 
-  // Merge the two sorted arrays in linear time
-  const existingEvents = existing.data.events;
-  const events: number[][] = new Array(existingEvents.length + incomingEvents.length);
-  let i = 0, j = 0, k = 0;
-  while (i < existingEvents.length && j < incomingEvents.length) {
-    events[k++] = existingEvents[i][0] <= incomingEvents[j][0]
-      ? existingEvents[i++]
-      : incomingEvents[j++];
+  const events = mergeChronological(existing.data.events, incomingEvents);
+
+  const incomingByTerritory: ExchangeStore['territoryEvents'] =
+    Array.from({ length: territories.length }, () => []);
+  for (const [sec, territory, guild] of incomingEvents) {
+    incomingByTerritory[territory].push([sec, guild]);
   }
-  while (i < existingEvents.length) events[k++] = existingEvents[i++];
-  while (j < incomingEvents.length) events[k++] = incomingEvents[j++];
+
+  const territoryEvents = incomingByTerritory.map((rows, index) =>
+    mergeChronological(existing.territoryEvents[index] ?? [], rows),
+  );
+  const territoryEras = territoryEvents.map((rows, index) =>
+    classifyTerritoryEra(territories[index], rows),
+  );
+  const abbrevs = territories.map((name, index) => existing.abbrevs[index] ?? toAbbrev(name));
 
   // Update bounds
   const mergedData: ExchangeEventData = {
@@ -632,5 +619,5 @@ export function mergeExchangeStores(
     )).toISOString(),
   };
 
-  return buildExchangeStore(mergedData);
+  return { data: mergedData, territoryEvents, territoryEras, abbrevs, dataStartSec: events[0]?.[0] ?? 0 };
 }

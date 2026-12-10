@@ -1,18 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
 
-/**
- * E2E tests for the map page (live + history modes).
- *
- * Runs against the Next.js dev server on :3000 — an already-running server is
- * reused, otherwise one is started. The API routes talk to the real database,
- * so tests are written to assert behavior and instrumentation, not exact data.
- *
- * Run with: npm run test:e2e
- */
+const externalBaseURL = process.env.PLAYWRIGHT_BASE_URL;
+const baseURL = externalBaseURL ?? 'http://localhost:3000';
+
 export default defineConfig({
   testDir: './e2e',
-  // Serial: tests share one dev server and a rate-limited API (120 req/min),
-  // and the history tab background-fetches event chunks while a page is open.
   workers: 1,
   fullyParallel: false,
   timeout: 90_000,
@@ -20,7 +12,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL,
     trace: 'retain-on-failure',
     viewport: { width: 1440, height: 900 },
   },
@@ -30,9 +22,9 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  webServer: {
+  webServer: externalBaseURL ? undefined : {
     command: 'npm run dev',
-    url: 'http://localhost:3000',
+    url: baseURL,
     reuseExistingServer: true,
     timeout: 120_000,
   },

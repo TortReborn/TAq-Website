@@ -13,7 +13,7 @@ export interface WorkerInput {
 }
 
 export interface WorkerOutput {
-  clusters: TerritoryCluster[];
+  clusters: TerritoryCluster[] | null;
   requestId: number;
 }
 
@@ -30,8 +30,7 @@ self.onmessage = (event: MessageEvent<WorkerInput>) => {
     self.postMessage(response);
   } catch (error) {
     console.error("Worker computation error:", error);
-    // Send empty result on error
-    const response: WorkerOutput = { clusters: [], requestId };
+    const response: WorkerOutput = { clusters: null, requestId };
     self.postMessage(response);
   }
 };

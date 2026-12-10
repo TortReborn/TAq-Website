@@ -9,7 +9,7 @@ const routePrefetchMap: Record<string, string[]> = {
   '/members': ['/api/members'],
   '/leaderboard': ['/api/members/activity'],
   '/graid-event': ['/api/graid-event'],
-  '/lootpools': ['/api/lootpools/lootruns', '/api/lootpools/aspects'],
+  '/lootpools': ['/api/lootpools/weekly'],
   '/profile': ['/api/profile'],
 };
 

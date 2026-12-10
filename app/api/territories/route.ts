@@ -3,6 +3,10 @@ import simpleDatabaseCache from '@/lib/db-cache-simple';
 
 export const dynamic = 'force-dynamic';
 
+function territoryETag(timestamp: Date | null) {
+  return timestamp ? `"terr-${timestamp.getTime()}"` : null;
+}
+
 export async function GET(request: NextRequest) {
   try {
     // Get client IP for rate limiting
@@ -10,44 +14,26 @@ export async function GET(request: NextRequest) {
                     request.headers.get('x-real-ip') ||
                     'unknown';
 
-    // ETag revalidation: the payload only changes when the bot rewrites the
-    // cache row, so its timestamp identifies the content. A 30s poll whose
-    // data hasn't changed costs one timestamp read + an empty 304 instead of
-    // transferring ~300KB of JSON.
-    //
-    // First-time requests (no If-None-Match) can't 304, so the timestamp and
-    // payload reads run in parallel — sequential round-trips to the remote DB
-    // doubled first-load latency. Revalidations keep the cheap
-    // timestamp-first order.
+    const cacheControl = { 'Cache-Control': 'public, max-age=30, s-maxage=30' };
     const ifNoneMatch = request.headers.get('if-none-match');
-    let rowTimestamp: Date | null;
-    let territories: unknown | undefined;
     if (ifNoneMatch) {
-      rowTimestamp = await simpleDatabaseCache.getTerritoriesTimestamp();
-    } else {
-      [rowTimestamp, territories] = await Promise.all([
-        simpleDatabaseCache.getTerritoriesTimestamp(),
-        simpleDatabaseCache.getTerritories(clientIP),
-      ]);
-    }
-    const etag = rowTimestamp ? `"terr-${rowTimestamp.getTime()}"` : null;
-    const cacheHeaders = {
-      'Cache-Control': 'public, max-age=30, s-maxage=30', // 30 seconds client cache
-      ...(etag ? { ETag: etag } : {}),
-    };
-    if (etag && ifNoneMatch === etag) {
-      return new NextResponse(null, { status: 304, headers: cacheHeaders });
+      const timestamp = await simpleDatabaseCache.getTerritoriesTimestamp();
+      const etag = territoryETag(timestamp);
+      if (etag && ifNoneMatch.split(',').some(value => {
+        const tag = value.trim().replace(/^W\//, '');
+        return tag === etag || tag === '*';
+      })) {
+        return new NextResponse(null, { status: 304, headers: { ...cacheControl, ETag: etag } });
+      }
     }
 
-    // Get territories from database cache only (managed by external bot)
-    if (territories === undefined) {
-      territories = await simpleDatabaseCache.getTerritories(clientIP);
-    }
-
-    if (territories) {
-      return NextResponse.json(territories, {
+    const row = await simpleDatabaseCache.getTerritories(clientIP);
+    if (row?.data) {
+      const etag = territoryETag(row.created_at);
+      return NextResponse.json(row.data, {
         headers: {
-          ...cacheHeaders,
+          ...cacheControl,
+          ...(etag ? { ETag: etag } : {}),
           'X-Cache': 'HIT',
           'X-Cache-Source': 'PostgreSQL-Bot-Managed',
           'X-Cache-Timestamp': Date.now().toString()

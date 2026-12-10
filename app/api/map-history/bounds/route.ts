@@ -61,6 +61,7 @@ async function getBoundsMeta(pool: Pool, timing: ReturnType<typeof createTiming>
 }
 
 export async function GET(request: NextRequest) {
+  const part = request.nextUrl.searchParams.get('part');
   // Use test data if enabled
   if (USE_TEST_DATA) {
     const bounds = getTestBounds();
@@ -76,12 +77,12 @@ export async function GET(request: NextRequest) {
 
   try {
     const [exchangeBounds, meta] = await Promise.all([
-      timing.span('bounds', () => getExchangeBounds(pool)),
-      getBoundsMeta(pool, timing),
+      part === 'metadata' ? null : timing.span('bounds', () => getExchangeBounds(pool)),
+      part === 'range' ? null : getBoundsMeta(pool, timing),
     ]);
-    timing.log({ gaps: meta.gaps.length, initialOwners: meta.initialOwners.length });
+    timing.log({ part, gaps: meta?.gaps.length, initialOwners: meta?.initialOwners.length });
 
-    if (!exchangeBounds) {
+    if (part !== 'metadata' && !exchangeBounds) {
       return NextResponse.json(
         { error: 'No history data available' },
         { status: 404 }
@@ -92,13 +93,12 @@ export async function GET(request: NextRequest) {
     // everything before the log is served by lib/reconstruction.ts and flagged
     // in the UI as synthetic. `recordedFrom` is where real data starts, so the
     // client can tell the two halves apart.
-    return NextResponse.json({
+    const range = exchangeBounds && {
       earliest: RECONSTRUCTION_START.toISOString(),
       recordedFrom: exchangeBounds.earliest.toISOString(),
       latest: exchangeBounds.latest.toISOString(),
-      gaps: meta.gaps,
-      initialOwners: meta.initialOwners,
-    }, {
+    };
+    return NextResponse.json({ ...range, ...meta }, {
       headers: {
         'Cache-Control': 'public, max-age=300, s-maxage=300', // 5 minute cache
         ...timing.header(),

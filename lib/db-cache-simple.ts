@@ -150,7 +150,15 @@ class SimpleDatabaseCache {
       console.warn('🚫 Rate limit exceeded for territories');
       return null;
     }
-    return this.get('territories', requestId, true);
+    try {
+      const result = await this.pool.query<{ data: unknown; created_at: Date | null }>(
+        "SELECT data, created_at FROM cache_entries WHERE cache_key = 'territories'",
+      );
+      return result.rows[0] ?? null;
+    } catch (error) {
+      console.error('Failed to get territories cache:', error);
+      return null;
+    }
   }
 
   /**
