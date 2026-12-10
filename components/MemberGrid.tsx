@@ -229,17 +229,25 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
                     backgroundColor: getOnlineStatusColor(isOnline(member))
                   }} />
 
-                  {/* Minecraft head */}
                   <div style={{
                     width: '40px',
                     height: '40px',
                     backgroundColor: '#8B4513',
                     borderRadius: '4px',
                     marginBottom: '0.25rem',
-                    backgroundImage: `url(https://mc-heads.net/avatar/${member.username}/40)`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center'
-                  }} />
+                    overflow: 'hidden'
+                  }}>
+                    <img
+                      alt=""
+                      src={`https://mc-heads.net/avatar/${member.username}/40`}
+                      width={40}
+                      height={40}
+                      loading="lazy"
+                      decoding="async"
+                      style={{ display: 'block', objectFit: 'cover' }}
+                      onError={event => { event.currentTarget.style.visibility = 'hidden'; }}
+                    />
+                  </div>
 
                   {/* Username */}
                   <div style={{

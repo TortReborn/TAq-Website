@@ -21,6 +21,7 @@ const roboto = Roboto({
   style: ['normal', 'italic'],
   subsets: ['latin'],
   display: 'swap',
+  preload: false,
   variable: '--font-roboto',
 });
 
@@ -34,12 +35,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   // show through for the length of the animation on every navigation.
   const isReadingSurface = pathname.startsWith('/chronicle');
   const [darkMode, setDarkMode] = useState(true);
-  // Starts true so the splash is in the server-rendered HTML — a document
-  // load is (almost) always a splash case, and this way it covers the
-  // pre-hydration window where the page below is still assembling itself
-  const [showSplash, setShowSplash] = useState(true);
-  const [splashFading, setSplashFading] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [viewAs, setViewAs] = useState<ViewAsMode>('normal');
   const [viewAsOpen, setViewAsOpen] = useState(false);
@@ -88,10 +83,8 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     }
   };
   
-  // Load theme preference on mount and handle splash screen
+  // Load theme preference on mount
   useEffect(() => {
-    setMounted(true);
-    
     // Sync React state with the theme that was already applied by the script.
     // Dark is the site default — light only when explicitly chosen.
     const savedTheme = localStorage.getItem('theme');
@@ -105,80 +98,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     } else {
       document.documentElement.removeAttribute('data-theme');
     }
-    
-    // Use performance.getEntriesByType to detect navigation type
-    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming;
-    
-    // Show splash screen in these cases:
-    // 1. Page refresh/reload
-    // 2. New visit (no referrer)
-    // 3. Coming from external site (different origin)
-    const isPageRefresh = navigation.type === 'reload';
-    const isFromExternalSite = document.referrer && 
-                              new URL(document.referrer).origin !== window.location.origin;
-    const isNewVisit = !document.referrer;
-    
-    const shouldShowSplash = isPageRefresh || isFromExternalSite || isNewVisit;
-    
-    // The splash is server-rendered (visible from the first paint). Hide it
-    // once the page behind it is painting frames post-hydration (double-rAF)
-    // AND no page component is holding it open via a [data-splash-hold]
-    // marker (e.g. the map while territory data loads). Visible at least
-    // MIN_VISIBLE_MS from page start; MAX_MS is the safety valve so a stuck
-    // data load can't pin the splash forever.
-    const MIN_VISIBLE_MS = 500;
-    const MAX_MS = 4000;
-    let fadeRaf = 0;
-    let fadeTimer: ReturnType<typeof setTimeout> | undefined;
-    let removeTimer: ReturnType<typeof setTimeout> | undefined;
-    let maxTimer: ReturnType<typeof setTimeout> | undefined;
-    let holdTimer: ReturnType<typeof setTimeout> | undefined;
-    let finished = false;
-
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      // performance.now() ≈ time since navigation start, which is when the
-      // server-rendered splash first became visible
-      const wait = shouldShowSplash ? Math.max(0, MIN_VISIBLE_MS - performance.now()) : 0;
-      fadeTimer = setTimeout(() => {
-        setSplashFading(true);
-        // Remove after the 0.3s fade, with a small buffer for jank
-        removeTimer = setTimeout(() => {
-          setShowSplash(false);
-        }, 400);
-      }, wait);
-    };
-
-    const tryFinish = () => {
-      if (finished) return;
-      if (document.querySelector('[data-splash-hold]')) {
-        holdTimer = setTimeout(tryFinish, 100);
-        return;
-      }
-      finish();
-    };
-
-    if (shouldShowSplash) {
-      // Double-rAF: also guards against the fade firing mid-jank and popping
-      // off without painting any transition frames
-      fadeRaf = requestAnimationFrame(() => {
-        fadeRaf = requestAnimationFrame(tryFinish);
-      });
-      maxTimer = setTimeout(finish, MAX_MS);
-    } else {
-      // Same-origin navigation that still produced a document load — drop the
-      // SSR splash right away
-      finish();
-    }
-
-    return () => {
-      cancelAnimationFrame(fadeRaf);
-      if (fadeTimer) clearTimeout(fadeTimer);
-      if (removeTimer) clearTimeout(removeTimer);
-      if (maxTimer) clearTimeout(maxTimer);
-      if (holdTimer) clearTimeout(holdTimer);
-    };
   }, []);
   
   return (
@@ -203,22 +122,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             `,
           }}
         />
-        {/* The site's display font — preloaded so the server-rendered splash
-            never paints in a fallback font and swaps mid-display */}
         <link
           rel="preload"
           href="/images/profile/game.subset.woff2"
           as="font"
           type="font/woff2"
           crossOrigin="anonymous"
-        />
-        {/* Splash icon is the LCP element on full page loads — discover it
-            from the HTML instead of waiting for hydration */}
-        <link
-          rel="preload"
-          href="/images/guildimages/icontransparent.512.webp"
-          as="image"
-          type="image/webp"
         />
         <title>The Aquarium</title>
         <meta name="description" content="The Aquarium's Wynncraft guild map, leaderboards, member profiles, and raid tools." />
@@ -278,74 +187,6 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         {usesFixedBg && <div className={`site-bg-dark-overlay${isMembersPage ? ' is-active' : ''}`} aria-hidden="true" />}
         {usesFixedBg && isReadingSurface && <div className="site-bg-reading" aria-hidden="true" />}
 
-        {/* Splash Screen */}
-        {showSplash && (
-          <div
-            style={{
-              position: 'fixed',
-              top: 0,
-              left: 0,
-              width: '100vw',
-              height: '100vh',
-              background: 'linear-gradient(135deg, #2563eb 0%, #1e40af 50%, #1e3a8a 100%)',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              zIndex: 9999,
-              opacity: splashFading ? 0 : 1,
-              transition: 'opacity 0.3s ease-out',
-              // Compositor-driven fade — keeps animating even if the main
-              // thread is still busy rendering the page underneath
-              willChange: 'opacity',
-              pointerEvents: splashFading ? 'none' : 'auto'
-            }}
-          >
-            <div style={{
-              textAlign: 'center',
-              animation: 'fadeInUp 0.4s ease-out',
-              height: '80vh',
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              alignItems: 'center',
-              gap: '2rem'
-            }}>
-              {/* Guild Icon */}
-              <img
-                src="/images/guildimages/icontransparent.512.webp"
-                alt="The Aquarium Guild Icon"
-                style={{
-                  width: '450px',
-                  height: '450px',
-                  objectFit: 'contain',
-                  filter: 'drop-shadow(0 4px 8px rgba(0,0,0,0.3))'
-                }}
-              />
-              
-              {/* Guild Name */}
-              <h1 style={{
-                fontSize: '3.5rem',
-                fontWeight: '900',
-                color: '#ffffff',
-                margin: 0,
-                textShadow: '0 2px 4px rgba(0,0,0,0.3)'
-              }}>
-                The Aquarium
-              </h1>
-              
-              {/* Pulsing Loading Bar */}
-              <div style={{
-                width: '120px',
-                height: '8px',
-                background: '#60a5fa',
-                borderRadius: '4px',
-                animation: 'pulse 1s ease-in-out infinite'
-              }}></div>
-            </div>
-          </div>
-        )}
-        
         {/* Navigation Bar - mobile responsive */}
         <nav className="nav-font site-nav" style={{
           width: '100%',
