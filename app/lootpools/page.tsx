@@ -359,7 +359,8 @@ function LootrunColumn({ regionName, regionData, icons }: {
   const regionMap: { [key: string]: { name: string; image: string } } = {
     'SE': { name: 'Silent Expanse', image: 'silent-expanse.webp' },
     'Sky': { name: 'Sky Islands', image: 'sky-islands.webp' },
-    'Canyon': { name: 'Canyon of the Lost', image: 'canyon-of-the-lost.webp' },
+    'Canyon': { name: 'Canyon of the Lost South', image: 'canyon-of-the-lost.webp' },
+    'CanyonNorth': { name: 'Canyon of the Lost North', image: 'canyon-of-the-lost.webp' },
     'Corkus': { name: 'Corkus', image: 'corkus.webp' },
     'Molten': { name: 'Molten Heights', image: 'molten-heights.webp' },
     'FrumaEast': { name: 'Fruma East', image: 'fruma-east.webp' },
