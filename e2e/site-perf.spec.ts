@@ -39,4 +39,12 @@ test('the members grid defers offscreen avatar requests until scrolling', async 
 
   await last.scrollIntoViewIfNeeded();
   await expect.poll(() => last.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  const card = page.locator('.card-inner').filter({ hasText: 'Fixture147' });
+  await expect(card.getByRole('img', { name: 'Wars', exact: true })).toHaveCount(1);
+  const rotation = () => card.evaluate(element =>
+    new DOMMatrixReadOnly(getComputedStyle(element).transform).m11);
+  await card.hover();
+  await expect.poll(rotation).toBeCloseTo(-1, 4);
+  await page.mouse.move(0, 0);
+  await expect.poll(rotation).toBeCloseTo(1, 4);
 });

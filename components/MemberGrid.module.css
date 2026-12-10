@@ -1,0 +1,63 @@
+.card {
+  perspective: 1000px;
+}
+
+.cardInner {
+  transform-style: preserve-3d;
+  transition: transform 600ms;
+}
+
+.card[data-flipped] .cardInner {
+  transform: rotateY(180deg);
+}
+
+.cardFront,
+.cardBack {
+  backface-visibility: hidden;
+}
+
+@supports (transition-behavior: allow-discrete) and (clip: rect(0, 0, 0, 0)) {
+  .card {
+    perspective: none;
+    transition: perspective 0s 600ms allow-discrete;
+  }
+
+  .cardInner {
+    transform-style: flat;
+    transition: transform 600ms, transform-style 0s 600ms allow-discrete;
+  }
+
+  .cardFront,
+  .cardBack {
+    backface-visibility: visible;
+    transition: backface-visibility 0s 600ms allow-discrete;
+  }
+
+  .cardBack {
+    /* Keep the idle back face readable to assistive technology. */
+    clip: rect(0, 0, 0, 0);
+    pointer-events: none;
+    transition: clip 0s 600ms allow-discrete, backface-visibility 0s 600ms allow-discrete;
+  }
+
+  .card[data-flipped] {
+    perspective: 1000px;
+    transition-delay: 0s;
+  }
+
+  .card[data-flipped] .cardInner {
+    transform-style: preserve-3d;
+    transition-delay: 0s;
+  }
+
+  .card[data-flipped] .cardFront,
+  .card[data-flipped] .cardBack {
+    backface-visibility: hidden;
+    transition-delay: 0s;
+  }
+
+  .card[data-flipped] .cardBack {
+    clip: auto;
+    pointer-events: auto;
+  }
+}
