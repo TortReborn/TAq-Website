@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Diffs the mod's item names against the website catalog. Exits non-zero on mismatch.
+// Diffs Verge's ingredient names against the website catalog. Exits non-zero on mismatch.
+// Consumables aren't checked: Verge reads them from the website catalog at runtime.
 //
 // Usage:
 //   node scripts/check-inventory-catalog-sync.js \
-//     --base-url https://www.the-aquarium.com --mod-path ../taq-management-utils
+//     --base-url https://www.the-aquarium.com --mod-path ../Verge-Mod
 //
 // Flags fall back to env vars (CATALOG_BASE_URL, CATALOG_TOKEN, MOD_REPO_PATH).
 
@@ -45,16 +46,8 @@ function extractEnumDisplayNames(source) {
 }
 
 async function readModDisplayNames(modPath) {
-  const consumablePath = path.join(modPath, 'src/client/java/com/taq/managementutils/inventory/ConsumableType.java');
-  const ingredientPath = path.join(modPath, 'src/client/java/com/taq/managementutils/inventory/IngredientType.java');
-  const [consumableSource, ingredientSource] = await Promise.all([
-    readFile(consumablePath, 'utf8'),
-    readFile(ingredientPath, 'utf8'),
-  ]);
-  return {
-    consumables: extractEnumDisplayNames(consumableSource),
-    ingredients: extractEnumDisplayNames(ingredientSource),
-  };
+  const ingredientPath = path.join(modPath, 'src/client/java/taq/verge/client/feature/management/inventory/IngredientType.java');
+  return extractEnumDisplayNames(await readFile(ingredientPath, 'utf8'));
 }
 
 async function fetchCatalog(baseUrl, token) {
@@ -71,7 +64,7 @@ async function main() {
   const baseUrl = args['base-url'] || process.env.CATALOG_BASE_URL || 'https://www.the-aquarium.com';
   const token = process.env.CATALOG_TOKEN;
   if (!token) throw new Error('Set CATALOG_TOKEN to a verified inventory session token.');
-  const modPath = path.resolve(args['mod-path'] || process.env.MOD_REPO_PATH || '../taq-management-utils');
+  const modPath = path.resolve(args['mod-path'] || process.env.MOD_REPO_PATH || '../Verge-Mod');
 
   console.log(`Mod source:   ${modPath}`);
   console.log(`Catalog URL:  ${baseUrl}/api/inventory/catalog`);
@@ -82,7 +75,7 @@ async function main() {
     fetchCatalog(baseUrl, token),
   ]);
 
-  const modDisplayNames = [...modNames.consumables, ...modNames.ingredients];
+  const modDisplayNames = modNames;
   const modNormalized = new Set(modDisplayNames.map(normalizeInventoryName));
 
   const indexByName = items => {
@@ -100,10 +93,8 @@ async function main() {
   const unmatched = modDisplayNames.filter(name => !catalogAliasesByNormalized.has(normalizeInventoryName(name)));
   const modArchived = unmatched.filter(name => archivedByNormalized.has(normalizeInventoryName(name)));
   const modOnly = unmatched.filter(name => !archivedByNormalized.has(normalizeInventoryName(name)));
-  // Materials have no enum: MaterialClassifier builds "<hover name> T<tier>" at scan time, so
-  // there's nothing static to diff them against.
   const catalogOnly = (catalog.items ?? [])
-    .filter(item => item.kind !== 'material')
+    .filter(item => item.kind === 'ingredient')
     .filter(item => !modNormalized.has(normalizeInventoryName(item.name)));
 
   if (modOnly.length === 0 && catalogOnly.length === 0) {

@@ -94,17 +94,6 @@ export async function POST(request: NextRequest) {
 
     const pool = getPool();
 
-    if (action === 'remove') {
-      const current = await pool.query(
-        `SELECT balance FROM shells WHERE "user" = $1`,
-        [discordId]
-      );
-      const currentBalance = current.rows[0]?.balance ?? 0;
-      if (currentBalance < amount) {
-        return NextResponse.json({ error: `Insufficient balance (current: ${currentBalance})` }, { status: 400 });
-      }
-    }
-
     if (action === 'add') {
       await pool.query(`
         INSERT INTO shells ("user", shells, balance)
@@ -114,9 +103,16 @@ export async function POST(request: NextRequest) {
           balance = shells.balance + $2
       `, [discordId, amount]);
     } else {
-      await pool.query(`
-        UPDATE shells SET balance = balance - $2 WHERE "user" = $1
-      `, [discordId, amount]);
+      // Check and deduct in one statement so two removals can't both pass.
+      const removed = await pool.query(
+        `UPDATE shells SET balance = balance - $2 WHERE "user" = $1 AND balance >= $2 RETURNING balance`,
+        [discordId, amount]
+      );
+      if (removed.rows.length === 0) {
+        const current = await pool.query(`SELECT balance FROM shells WHERE "user" = $1`, [discordId]);
+        const currentBalance = current.rows[0]?.balance ?? 0;
+        return NextResponse.json({ error: `Insufficient balance (current: ${currentBalance})` }, { status: 400 });
+      }
     }
 
     // Resolve target IGN for audit log

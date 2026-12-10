@@ -37,13 +37,9 @@ export function getRateLimitKey(request: NextRequest): string {
   const forwarded = request.headers.get('x-forwarded-for');
   // NextRequest.ip went away in Next 15; on Vercel x-forwarded-for is set by
   // the platform, with x-real-ip as the fallback.
-  const ip = forwarded ? forwarded.split(',')[0].trim() : request.headers.get('x-real-ip') || 'unknown';
-  
-  // You could also include user agent or other identifiers
-  const userAgent = request.headers.get('user-agent') || 'unknown';
-  
-  // Create a hash-like key (simplified)
-  return `${ip}:${userAgent.substring(0, 50)}`;
+  // IP only: the User-Agent is client-chosen, so keying on it let one client
+  // get a fresh bucket per request.
+  return forwarded ? forwarded.split(',')[0].trim() : request.headers.get('x-real-ip') || 'unknown';
 }
 
 export function checkRateLimit(request: NextRequest, endpoint?: string): { allowed: boolean; remainingRequests: number; resetTime: number } {
