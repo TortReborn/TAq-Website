@@ -2053,20 +2053,11 @@ body.site-fixed-bg-active > footer {
 .map-rating[data-tier="High"] { color: var(--map-rating-high); }
 .map-rating[data-tier="Very High"] { color: var(--map-rating-very-high); }
 
-.map-defense-rating {
-  padding-inline: 0.3em;
-  border-radius: 0.2em;
-  background-color: #111;
-}
-
 .map-defense-rating[data-tier="Very Low"] { color: #00aa00; }
 .map-defense-rating[data-tier="Low"] { color: #55ff55; }
 .map-defense-rating[data-tier="Medium"] { color: #ffff55; }
 .map-defense-rating[data-tier="High"] { color: #ff5555; }
-.map-defense-rating[data-tier="Very High"] {
-  color: #aa0000;
-  background-color: #fff;
-}
+.map-defense-rating[data-tier="Very High"] { color: #aa0000; }
 
 .map-territory-search {
   position: absolute;
