@@ -90,7 +90,7 @@ test.describe('map page — performance budgets', () => {
     await page.route('**/api/map-history/snipes', route => {
       feedRequests++;
       return route.fulfill({ json: { snipes: [
-        { territory: 'Detlas', attacker: 'Recorded Guild', defender: 'Previous Guild', capturedAt, connectionsHeld: 5, connectionsTotal: 5 },
+        { territory: 'Detlas', attacker: 'Recorded Guild', defender: 'Previous Guild', attackerPrefix: 'TAq', defenderPrefix: 'ESI', capturedAt, connectionsHeld: 5, connectionsTotal: 5 },
         { territory: 'Selchar', attacker: 'Other Guild', defender: 'Previous Guild', capturedAt: '2026-11-17T23:00:00.000Z', connectionsHeld: 2, connectionsTotal: 4 },
       ] } });
     });
@@ -104,6 +104,8 @@ test.describe('map page — performance budgets', () => {
     const snipes = page.getByRole('tabpanel', { name: 'Recent Snipes' });
     const drysnipe = snipes.getByRole('button', { name: /Detlas.*5\/5 conns.*Drysnipe/ });
     await expect(drysnipe).toBeVisible();
+    await expect(drysnipe.getByText('Attacker: TAq', { exact: true })).toBeVisible();
+    await expect(drysnipe.getByText('Defender: ESI', { exact: true })).toBeVisible();
     const otherSnipe = snipes.getByRole('button', { name: /Selchar.*2\/4 conns/ });
     await expect(otherSnipe).toBeVisible();
     await snipes.getByRole('checkbox', { name: 'Drysnipe only' }).check();
