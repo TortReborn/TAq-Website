@@ -320,6 +320,7 @@ test.describe('map page — performance budgets', () => {
       const tooltip = page.getByRole('tooltip');
       await expect(tooltip).toContainText('Detlas');
       await expect(tooltip.getByRole('row', { name: /emeralds.*18,000.*21,600/i })).toBeVisible();
+      await expect(tooltip.getByRole('rowheader', { name: 'emeralds' })).toHaveCSS('color', 'rgb(85, 255, 85)');
       await expect(tooltip.getByRole('rowheader', { name: 'ore' })).toHaveCount(0);
       await expect(tooltip).toContainText('Treasury High');
       await expect(tooltip).toContainText('Defense Very High');

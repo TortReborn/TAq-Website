@@ -44,8 +44,12 @@ export function headquartersIconWidth(width: number, height: number, zoom: numbe
   return Math.max(0, Math.min(Math.min(32, 20 + zoom * 8) / zoom, width - 2 / zoom, (height - 2 / zoom) * 16 / 13));
 }
 
-const RESOURCE_COLORS = {
-  emeralds: '#4CAF50', ore: '#B0BEC5', wood: '#8D6E63', crops: '#FFEB3B', fish: '#2196F3',
+export const RESOURCE_COLORS = {
+  emeralds: '#55ff55',
+  ore: '#ffffff',
+  wood: '#ffaa00',
+  fish: '#55ffff',
+  crops: '#ffff55',
 };
 
 export function territoryResourceColors(data: TerritoryVerboseData | null | undefined) {

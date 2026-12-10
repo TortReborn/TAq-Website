@@ -2022,11 +2022,6 @@ body.site-fixed-bg-active > footer {
 }
 
 .map-container {
-  --map-resource-emeralds: #17613b;
-  --map-resource-ore: #455763;
-  --map-resource-wood: #774627;
-  --map-resource-fish: #125c92;
-  --map-resource-crops: #735904;
   --map-rating-very-low: #1b653e;
   --map-rating-low: #455e16;
   --map-rating-medium: #785800;
@@ -2035,11 +2030,6 @@ body.site-fixed-bg-active > footer {
 }
 
 [data-theme="dark"] .map-container {
-  --map-resource-emeralds: #65dfa1;
-  --map-resource-ore: #b9d1da;
-  --map-resource-wood: #eeb68c;
-  --map-resource-fish: #78c9ff;
-  --map-resource-crops: #ffde67;
   --map-rating-very-low: #68e2a5;
   --map-rating-low: #bbdf6d;
   --map-rating-medium: #ffde76;
@@ -2058,6 +2048,10 @@ body.site-fixed-bg-active > footer {
 .map-defense-rating[data-tier="Medium"] { color: #ffff55; }
 .map-defense-rating[data-tier="High"] { color: #ff5555; }
 .map-defense-rating[data-tier="Very High"] { color: #aa0000; }
+
+:root:not([data-theme="dark"]) .map-resource-label {
+  text-shadow: -1px 0 #1e293b, 1px 0 #1e293b, 0 -1px #1e293b, 0 1px #1e293b;
+}
 
 .map-territory-search {
   position: absolute;

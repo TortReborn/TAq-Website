@@ -1,6 +1,6 @@
 import { currentGenerationByKey, fmtInt, type Territory } from "@/lib/utils";
 import type { TerritoryVerboseData } from "@/lib/connection-calculator";
-import { MAP_ICON_DIRECTORY } from "@/lib/territory-visuals";
+import { MAP_ICON_DIRECTORY, RESOURCE_COLORS } from "@/lib/territory-visuals";
 
 const RESOURCES = [
   { type: 'emeralds', liveType: 'EMERALD', icon: 'emerald' },
@@ -40,7 +40,7 @@ export default function TerritoryProduction({ territory, verboseData, history, p
       <tbody>
         {rows.map(({ type, icon, base, generation }) => (
           <tr key={type}>
-            <th scope="row" style={{ textAlign: 'left', fontWeight: 500, textTransform: 'capitalize', whiteSpace: 'nowrap', color: `var(--map-resource-${type})` }}>
+            <th scope="row" className="map-resource-label" style={{ textAlign: 'left', fontWeight: 500, textTransform: 'capitalize', whiteSpace: 'nowrap', color: RESOURCE_COLORS[type] }}>
               <img src={`${MAP_ICON_DIRECTORY}/${icon}.png`} alt="" width={12} height={12}
                 style={{ imageRendering: 'pixelated', verticalAlign: '-2px', marginRight: '0.35rem' }} />
               {type}
