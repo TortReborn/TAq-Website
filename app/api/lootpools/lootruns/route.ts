@@ -72,7 +72,8 @@ type WynnLootPool = {
 const WYNNCRAFT_LOOT_POOLS_URL = 'https://api.wynncraft.com/v3/map/loot-pools?level=106';
 
 const WYNNCRAFT_CAMP_TO_REGION: Record<string, string> = {
-  'Canyon of the Lost Excursion (South)': 'Canyon of the Lost',
+  'Canyon of the Lost Excursion (South)': 'Canyon of the Lost South',
+  'Canyon of the Lost Excursion (North)': 'Canyon of the Lost North',
   'The Corkus Traversal': 'Corkus',
   'Molten Heights Hike': 'Molten Heights',
   'Sky Islands Exploration': 'Sky Islands',
@@ -81,8 +82,13 @@ const WYNNCRAFT_CAMP_TO_REGION: Record<string, string> = {
   'The Fruma Foray (West)': 'Fruma Foray (West)',
 };
 
+// Nori only tracks the south canyon camp, under its old single-camp name.
+const NORI_REGION_ALIASES: Record<string, string> = {
+  'Canyon of the Lost': 'Canyon of the Lost South',
+};
+
 const LEGACY_KEY_TO_REGION: Record<string, string> = {
-  Canyon: 'Canyon of the Lost',
+  Canyon: 'Canyon of the Lost South',
   Corkus: 'Corkus',
   Molten: 'Molten Heights',
   Sky: 'Sky Islands',
@@ -217,7 +223,7 @@ function extractShinyByRegion(cachedData: unknown): Record<string, ShinyInfo> {
         ?.find((item) => item.shiny) || row.region_items?.find((group) => group.group === 'Shiny')?.loot_items?.[0];
 
       if (shiny?.name) {
-        shinyByRegion[row.region] = {
+        shinyByRegion[NORI_REGION_ALIASES[row.region] || row.region] = {
           item: shiny.name,
           tracker: shiny.shinyStat?.statType?.displayName || '',
           timestamp: row.timestamp,

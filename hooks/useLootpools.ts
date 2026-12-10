@@ -59,12 +59,18 @@ const WARD_PATTERN = /\sWard$/;
 const LOOTRUN_REGION_KEYS: Record<string, string> = {
   'Silent Expanse': 'SE',
   'Sky Islands': 'Sky',
+  'Canyon of the Lost South': 'Canyon',
   'Canyon of the Lost': 'Canyon',
+  'Canyon of the Lost North': 'CanyonNorth',
   Corkus: 'Corkus',
   'Molten Heights': 'Molten',
   'Fruma Foray (East)': 'FrumaEast',
   'Fruma Foray (West)': 'FrumaWest',
 };
+
+// Wynncraft's own camp order, pinned here so a change on their side can't reshuffle the page.
+// Camps not listed here go last.
+const LOOTRUN_REGION_ORDER = ['Canyon', 'CanyonNorth', 'Corkus', 'Molten', 'Sky', 'SE', 'FrumaWest', 'FrumaEast'];
 
 const RAID_KEYS: Record<string, string> = {
   'Nest of the Grootslangs': 'NOG',
@@ -159,9 +165,15 @@ function normalizeLootruns(data: unknown): LootData | null {
   }
 
   const Loot: Record<string, LootRegion> = {};
+  const regionKey = (row: RawLootRow) => (row.region ? LOOTRUN_REGION_KEYS[row.region] || row.region : 'Unknown');
+  const rank = (row: RawLootRow) => {
+    const index = LOOTRUN_REGION_ORDER.indexOf(regionKey(row));
+    return index === -1 ? LOOTRUN_REGION_ORDER.length : index;
+  };
+  const rows = [...(data.data || [])].sort((a, b) => rank(a) - rank(b));
 
-  for (const row of data.data || []) {
-    const regionKey = row.region ? LOOTRUN_REGION_KEYS[row.region] || row.region : 'Unknown';
+  for (const row of rows) {
+    const key = regionKey(row);
     const region: LootRegion = {};
 
     for (const group of row.region_items || []) {
@@ -181,7 +193,7 @@ function normalizeLootruns(data: unknown): LootData | null {
       }
     }
 
-    Loot[regionKey] = region;
+    Loot[key] = region;
   }
 
   return {
