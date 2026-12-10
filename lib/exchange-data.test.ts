@@ -86,6 +86,18 @@ describe('reconstructSingleSnapshot', () => {
     expect(result!.territories['RAG']).toEqual({ g: 'SOM', n: 'SomeGuild' });
   });
 
+  it('uses the most recent owner across database names for the same territory', async () => {
+    const pool = createMockPool([
+      { rows: [] },
+      { rows: [
+        { territory: "Krolton's Cave", attacker_name: 'Current Guild', exchange_time: new Date('2025-03-01') },
+        { territory: 'Krolton’s Cave', attacker_name: 'Former Guild', exchange_time: new Date('2022-01-01') },
+      ] },
+    ]);
+    const snapshot = await reconstructSingleSnapshot(pool, new Date('2025-06-01'));
+    expect(Object.values(snapshot!.territories)).toEqual([{ g: 'CUR', n: 'Current Guild' }]);
+  });
+
   it('uses fallback prefix (first 3 chars) when guild not in prefix table', async () => {
     const pool = createMockPool([
       { rows: [] }, // empty guild_prefixes

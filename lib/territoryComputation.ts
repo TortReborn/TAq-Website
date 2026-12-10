@@ -14,10 +14,12 @@ export interface TerritoryCluster {
   labelMaxWidth: number;
   labelMaxHeight: number;
   unionPath: string;
+  unionContours: number[][];
 }
 
 export interface UnionPathResult {
   path: string;
+  contours: number[][];
   labelPosition: [number, number];
   labelMaxWidth: number;
   labelMaxHeight: number;
@@ -296,7 +298,7 @@ export function computeRectilinearUnionPath(
   estimatedLabelHeight: number = 30,
   excludedRectangles: { minX: number; maxX: number; minY: number; maxY: number }[] = []
 ): UnionPathResult {
-  if (rectangles.length === 0) return { path: "", labelPosition: centroid, labelMaxWidth: 0, labelMaxHeight: 0 };
+  if (rectangles.length === 0) return { path: "", contours: [], labelPosition: centroid, labelMaxWidth: 0, labelMaxHeight: 0 };
 
   const GAP_FILL = 3;
   const expandedRects = rectangles.map((r) => ({
@@ -310,6 +312,7 @@ export function computeRectilinearUnionPath(
     const r = expandedRects[0];
     return {
       path: `M ${r.minX} ${r.minY} H ${r.maxX} V ${r.maxY} H ${r.minX} Z`,
+      contours: [[r.minX, r.minY, r.maxX, r.minY, r.maxX, r.maxY, r.minX, r.maxY]],
       labelPosition: [(r.minX + r.maxX) / 2, (r.minY + r.maxY) / 2],
       labelMaxWidth: r.maxX - r.minX,
       labelMaxHeight: r.maxY - r.minY
@@ -493,7 +496,7 @@ export function computeRectilinearUnionPath(
     }
   }
 
-  if (edges.length === 0) return { path: "", labelPosition: centroid, labelMaxWidth: 0, labelMaxHeight: 0 };
+  if (edges.length === 0) return { path: "", contours: [], labelPosition: centroid, labelMaxWidth: 0, labelMaxHeight: 0 };
 
   const pointKey = (p: Point) => `${p.x},${p.y}`;
   const edgeMap = new Map<string, DirectedEdge[]>();
@@ -504,6 +507,7 @@ export function computeRectilinearUnionPath(
   }
 
   const paths: string[] = [];
+  const contours: number[][] = [];
   const usedEdges = new Set<DirectedEdge>();
 
   for (const startEdge of edges) {
@@ -536,6 +540,7 @@ export function computeRectilinearUnionPath(
       }
       path += " Z";
       paths.push(path);
+      contours.push(pathPoints.flatMap(({ x, y }) => [x, y]));
     }
   }
 
@@ -635,6 +640,7 @@ export function computeRectilinearUnionPath(
 
   return {
     path: paths.join(" "),
+    contours,
     labelPosition: bestLabelPos,
     labelMaxWidth: bestWidth,
     labelMaxHeight: bestHeight
@@ -840,7 +846,7 @@ export function computeLandViewClusters(
       .filter(r => r.clusterIdx !== clusterIdx)
       .map(r => r.rect);
 
-    const { path: unionPath, labelPosition, labelMaxWidth, labelMaxHeight } = computeRectilinearUnionPath(
+    const { path: unionPath, contours: unionContours, labelPosition, labelMaxWidth, labelMaxHeight } = computeRectilinearUnionPath(
       preCluster.rectangles,
       preCluster.centroid,
       preCluster.estimatedLabelWidth,
@@ -880,6 +886,7 @@ export function computeLandViewClusters(
       labelMaxWidth: finalLabelMaxWidth,
       labelMaxHeight: finalLabelMaxHeight,
       unionPath,
+      unionContours,
     });
   }
 

@@ -14,6 +14,7 @@
 
 import { Pool } from "pg";
 import {
+  canonicalTerrName,
   toAbbrev,
   OLD_TERRITORY_NAMES,
   REKINDLED_WORLD_CUTOFF_MS,
@@ -316,22 +317,23 @@ export async function reconstructSingleSnapshot(
   pool: Pool,
   timestamp: Date,
 ): Promise<HistorySnapshot | null> {
-  const prefixes = await getGuildPrefixes(pool);
+  const [prefixes, rows] = await Promise.all([
+    getGuildPrefixes(pool),
+    queryLatestOwnersAsOf(pool, timestamp),
+  ]);
 
-  // Build state ONLY from exchanges that actually occurred at or before this
-  // timestamp. Territories only appear once their first exchange happens.
-  const state = new Map<string, string>();
-
-  // When multiple exchanges share the same timestamp for a territory
-  // (a "None" entry for the old owner + a guild entry for the new owner),
-  // the tiebreaker picks the non-None entry.
-  const rows = await queryLatestOwnersAsOf(pool, timestamp);
-
+  const owners = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
-    state.set(row.territory, row.attacker_name);
+    const name = canonicalTerrName(row.territory);
+    const previous = owners.get(name);
+    if (!previous || row.exchange_time > previous.exchange_time ||
+        (+row.exchange_time === +previous.exchange_time && previous.attacker_name === 'None')) {
+      owners.set(name, row);
+    }
   }
 
-  if (state.size === 0) return null;
+  if (owners.size === 0) return null;
+  const state = new Map(Array.from(owners, ([name, row]) => [name, row.attacker_name]));
 
   return {
     timestamp: timestamp.toISOString(),

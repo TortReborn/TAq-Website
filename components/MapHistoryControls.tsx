@@ -19,7 +19,6 @@ import { SeasonPeriod } from "@/lib/seasons";
 import HistoryDatePicker from "./HistoryDatePicker";
 import HistoryPlayback from "./HistoryPlayback";
 import { SPEED_OPTIONS, speedLabel } from "@/lib/playback-speed";
-import PickerField from "./PickerField";
 
 interface MapHistoryControlsProps {
   earliest: Date;
@@ -45,7 +44,6 @@ interface MapHistoryControlsProps {
   isConflictFocused?: boolean;
   onConflictFocusToggle?: () => void;
   seasons?: SeasonPeriod[]; // On/off-season periods for timeline context
-  loadProgress?: number; // 0..1 — fraction of the timeline covered by loaded events
   eventMarkers?: TimelineEventMarker[]; // Chronicle events shown on the track
   allianceSpans?: TimelineAllianceSpan[]; // Chronicle alliance lifetime bands
 }
@@ -71,6 +69,18 @@ const VERTICAL_WIDTH = 276;
 const DEFAULT_VERTICAL_HEIGHT = 350;
 const MIN_VERTICAL_HEIGHT = 242;
 const MAX_VERTICAL_HEIGHT = 1040;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HISTORY_RANGES = {
+  '6h': { label: '6 hours', days: 0.25 },
+  '24h': { label: '24 hours', days: 1 },
+  '7d': { label: '7 days', days: 7 },
+  '30d': { label: '30 days', days: 30 },
+  '90d': { label: '90 days', days: 90 },
+  '1y': { label: '1 year', days: 365 },
+  all: { label: 'All time', days: Infinity },
+} as const;
+type HistoryRange = keyof typeof HISTORY_RANGES;
 
 function vBtnStyle(enabled: boolean): React.CSSProperties {
   return {
@@ -115,7 +125,6 @@ function MapHistoryControls({
   isConflictFocused,
   onConflictFocusToggle,
   seasons,
-  loadProgress,
   eventMarkers,
   allianceSpans,
 }: MapHistoryControlsProps) {
@@ -131,6 +140,8 @@ function MapHistoryControls({
   const speedRef = useRef<HTMLDivElement>(null);
   // Season zoom shared between the track (right-click) and the selector below
   const [seasonZoom, setSeasonZoom] = useState<SeasonZoom | null>(null);
+  const [historyRange, setHistoryRange] = useState<HistoryRange>('24h');
+  const [rangeEnd, setRangeEnd] = useState<number | null>(null);
   const [seasonOpen, setSeasonOpen] = useState(false);
   // Community (non-war) alliances are hidden from the timeline by default —
   // they're social groupings, so their bands mostly add noise when scrubbing wars
@@ -164,6 +175,27 @@ function MapHistoryControls({
 
   // Display strings derived from `current` — recomputed only when the timestamp changes
   const currentMs = current.getTime();
+  const earliestMs = earliest.getTime();
+  const latestMs = latest.getTime();
+  const span = Math.min(latestMs - earliestMs, HISTORY_RANGES[historyRange].days * DAY_MS);
+  const clampEnd = (end: number) => Math.min(latestMs, Math.max(earliestMs + span, end));
+  const anchoredEnd = clampEnd(rangeEnd ?? latestMs);
+  const visibleEnd = currentMs < anchoredEnd - span || currentMs > anchoredEnd
+    ? clampEnd(currentMs + span / 2)
+    : anchoredEnd;
+  const visibleStart = visibleEnd - span;
+  const presetRange = useMemo(
+    () => ({ start: new Date(visibleStart), end: new Date(visibleEnd) }),
+    [visibleStart, visibleEnd],
+  );
+  useEffect(() => {
+    if (!seasonZoom && rangeEnd !== visibleEnd) setRangeEnd(visibleEnd);
+  }, [seasonZoom, rangeEnd, visibleEnd]);
+
+  const handleTimelineZoom = useCallback((zoom: SeasonZoom | null) => {
+    if (!zoom) setHistoryRange('all');
+    setSeasonZoom(zoom);
+  }, []);
   const currentDisplay = useMemo(() => {
     const d = new Date(currentMs);
     return {
@@ -174,8 +206,6 @@ function MapHistoryControls({
         hour: '2-digit',
         minute: '2-digit',
       }),
-      dateValue: d.toISOString().split('T')[0],
-      timeValue: `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`,
     };
   }, [currentMs]);
 
@@ -218,7 +248,6 @@ function MapHistoryControls({
       ) {
         return;
       }
-      const DAY_MS = 24 * 60 * 60 * 1000;
       switch (e.key) {
         case ' ':
           e.preventDefault();
@@ -708,6 +737,25 @@ function MapHistoryControls({
 
   // ── Top-right controls (shared) ───────────────────────────────────────
 
+  const rangeSelector = (
+    <select
+      aria-label="History range"
+      title="History range"
+      value={seasonZoom ? 'custom' : historyRange}
+      onChange={event => {
+        setHistoryRange(event.target.value as HistoryRange);
+        setSeasonZoom(null);
+        setRangeEnd(latestMs);
+      }}
+      style={{ ...vBtnStyle(true), font: 'inherit', fontSize: '0.8rem' }}
+    >
+      {seasonZoom && <option value="custom" disabled>Custom range</option>}
+      {Object.entries(HISTORY_RANGES).map(([key, { label }]) => (
+        <option key={key} value={key}>{label}</option>
+      ))}
+    </select>
+  );
+
   const topRightControls = (
     <div style={{
       position: 'absolute',
@@ -740,32 +788,6 @@ function MapHistoryControls({
             }}
           />
           Loading timeline...
-        </div>
-      ) : (loadProgress !== undefined && loadProgress < 1) ? (
-        // Background gap-filling still running — show unobtrusive coverage %
-        <div
-          data-testid="history-load-progress"
-          title="Timeline events are still loading. You can scrub anywhere; loaded ranges respond immediately."
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.375rem',
-            fontSize: '0.7rem',
-            color: 'var(--text-secondary)',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          <div
-            style={{
-              width: '10px',
-              height: '10px',
-              border: '2px solid var(--border-color)',
-              borderTopColor: 'var(--accent-primary)',
-              borderRadius: '50%',
-              animation: 'spin 1.2s linear infinite',
-            }}
-          />
-          {Math.round(loadProgress * 100)}% loaded
         </div>
       ) : null}
       {conflictBounds && onConflictFocusToggle && (
@@ -868,6 +890,7 @@ function MapHistoryControls({
           canStepBackward={canStepBackward}
           hideSpeed={!showSpeedInPlayback}
         />
+        {rangeSelector}
         {showSpeedInPlayback && seasonSelector}
         {showSpeedInPlayback && communityToggle}
         {showSpeedInPlayback && (
@@ -1104,7 +1127,8 @@ function MapHistoryControls({
                 hideCurrentTime
                 seasons={seasons}
                 seasonZoom={seasonZoom}
-                onSeasonZoomChange={setSeasonZoom}
+                presetRange={presetRange}
+                onSeasonZoomChange={handleTimelineZoom}
                 eventMarkers={eventMarkers}
                 allianceSpans={visibleAllianceSpans}
               />
@@ -1262,79 +1286,18 @@ function MapHistoryControls({
                 </div>
               </div>
 
+              {rangeSelector}
               {/* Row 4b: Season selector + community-alliance toggle */}
               {seasonSelector}
               {communityToggle}
 
-              {/* Row 5: Date picker */}
-              <PickerField
-                type="date"
-                defaultValue={currentDisplay.dateValue}
-                min={earliest.toISOString().split('T')[0]}
-                max={latest.toISOString().split('T')[0]}
-                onChange={(val) => {
-                  if (val) {
-                    const d = new Date(val + 'T' + current.toTimeString().slice(0, 5));
-                    if (!isNaN(d.getTime())) onJump(d);
-                  }
-                }}
-                width="100%"
-                maxWidth="10rem"
+              <HistoryDatePicker
+                current={current}
+                earliest={earliest}
+                latest={latest}
+                onJump={onJump}
+                vertical
               />
-
-              {/* Row 6: Time picker */}
-              <PickerField
-                type="time"
-                defaultValue={currentDisplay.timeValue}
-                onChange={(val) => {
-                  if (val) {
-                    const [h, m] = val.split(':').map(Number);
-                    const d = new Date(current);
-                    d.setHours(h || 0, m || 0, 0, 0);
-                    if (!isNaN(d.getTime())) onJump(d);
-                  }
-                }}
-                width="100%"
-                maxWidth="10rem"
-              />
-
-              {/* Row 7: Jump button */}
-              <button
-                type="button"
-                onClick={() => {
-                  const dateInput = containerRef.current?.querySelector<HTMLInputElement>('input[type="date"]');
-                  const timeInput = containerRef.current?.querySelector<HTMLInputElement>('input[type="time"]');
-                  if (dateInput && timeInput) {
-                    const [h, m] = (timeInput.value || '00:00').split(':').map(Number);
-                    const d = new Date(dateInput.value + 'T00:00:00');
-                    d.setHours(h || 0, m || 0, 0, 0);
-                    if (!isNaN(d.getTime())) {
-                      const clamped = Math.max(earliest.getTime(), Math.min(latest.getTime(), d.getTime()));
-                      onJump(new Date(clamped));
-                    }
-                  }
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-                style={{
-                  height: '32px',
-                  boxSizing: 'border-box',
-                  padding: '0 0.75rem',
-                  borderRadius: '0.375rem',
-                  border: 'none',
-                  background: 'var(--accent-primary)',
-                  color: 'var(--text-on-accent)',
-                  fontSize: '0.8rem',
-                  fontWeight: '500',
-                  cursor: 'pointer',
-                  transition: 'opacity 0.15s ease',
-                  width: '100%',
-                  maxWidth: '10rem',
-                }}
-                onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
-                onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-              >
-                Jump
-              </button>
             </div>
           </div>
 
@@ -1394,7 +1357,8 @@ function MapHistoryControls({
             gaps={gaps}
             seasons={seasons}
             seasonZoom={seasonZoom}
-            onSeasonZoomChange={setSeasonZoom}
+            presetRange={presetRange}
+            onSeasonZoomChange={handleTimelineZoom}
             eventMarkers={eventMarkers}
             allianceSpans={visibleAllianceSpans}
           />

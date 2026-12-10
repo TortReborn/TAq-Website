@@ -18,6 +18,7 @@ interface UseTerritoryPrecomputationOptions {
 
 interface PrecomputationResult {
   landViewClusters: TerritoryCluster[] | null;
+  workerUnavailable: boolean;
   isComputing: boolean;
   lastUpdated: number | null;
   forceUpdate: () => void;
@@ -31,6 +32,7 @@ export function useTerritoryPrecomputation({
 }: UseTerritoryPrecomputationOptions): PrecomputationResult {
   // Double-buffered state: clusters only update when worker COMPLETES
   const [landViewClusters, setLandViewClusters] = useState<TerritoryCluster[] | null>(null);
+  const [workerUnavailable, setWorkerUnavailable] = useState(false);
   const [isComputing, setIsComputing] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<number | null>(null);
 
@@ -76,40 +78,52 @@ export function useTerritoryPrecomputation({
         new URL("../workers/territoryWorker.ts", import.meta.url)
       );
 
+      const stopWorker = () => {
+        workerRef.current?.terminate();
+        workerRef.current = null;
+        pendingDataRef.current = null;
+        isComputingRef.current = false;
+        setIsComputing(false);
+        setWorkerUnavailable(true);
+      };
+
       // Handle results from worker
       workerRef.current.onmessage = (event: MessageEvent<WorkerOutput>) => {
         const { clusters, requestId } = event.data;
 
-        // Only accept results from the current/latest request
         if (requestId === requestIdRef.current) {
-          // Atomic swap to new data - this is the only place state updates
+          if (!clusters) {
+            stopWorker();
+            return;
+          }
           setLandViewClusters(clusters);
           setLastUpdated(Date.now());
           lastComputeTimeRef.current = Date.now();
-          setIsComputing(false);
-          isComputingRef.current = false;
+        }
 
-          // Process any queued request
-          if (pendingDataRef.current) {
-            const pending = pendingDataRef.current;
-            pendingDataRef.current = null;
-            startWorkerComputation(pending);
-          }
+        setIsComputing(false);
+        isComputingRef.current = false;
+        const pending = pendingDataRef.current;
+        pendingDataRef.current = null;
+        if (pending?.requestId === requestIdRef.current) {
+          startWorkerComputation(pending);
         }
       };
 
       workerRef.current.onerror = (err) => {
         console.error("Territory worker error:", err);
-        setIsComputing(false);
-        isComputingRef.current = false;
+        stopWorker();
       };
     } catch (err) {
       console.error("Failed to create territory worker:", err);
+      setWorkerUnavailable(true);
     }
 
     return () => {
       workerRef.current?.terminate();
       workerRef.current = null;
+      pendingDataRef.current = null;
+      isComputingRef.current = false;
       if (throttleTimeoutRef.current) {
         clearTimeout(throttleTimeoutRef.current);
       }
@@ -118,12 +132,11 @@ export function useTerritoryPrecomputation({
 
   // Trigger computation when inputs change (with throttling)
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !workerRef.current) return;
     if (typeof window === "undefined") return;
 
     // Need valid data
     if (Object.keys(territories).length === 0) return;
-    if (Object.keys(guildColors).length === 0) return;
 
     const currentHash = computeInputHash();
     const now = Date.now();
@@ -190,6 +203,7 @@ export function useTerritoryPrecomputation({
 
   return {
     landViewClusters,
+    workerUnavailable,
     isComputing,
     lastUpdated,
     forceUpdate,

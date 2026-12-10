@@ -3,13 +3,13 @@
 interface MapModeSelectorProps {
   mode: 'live' | 'history';
   onModeChange: (mode: 'live' | 'history') => void;
-  historyAvailable: boolean;
+  onHistoryIntent?: () => void;
 }
 
 export default function MapModeSelector({
   mode,
   onModeChange,
-  historyAvailable,
+  onHistoryIntent,
 }: MapModeSelectorProps) {
   return (
     <div
@@ -43,18 +43,18 @@ export default function MapModeSelector({
       <button
         type="button"
         data-testid="map-mode-history"
-        onClick={() => historyAvailable && onModeChange('history')}
-        disabled={!historyAvailable}
+        onClick={() => onModeChange('history')}
+        onPointerEnter={onHistoryIntent}
+        onFocus={onHistoryIntent}
         style={{
           padding: '0.5rem 1rem',
           borderRadius: '0.375rem',
           border: 'none',
-          cursor: historyAvailable ? 'pointer' : 'not-allowed',
+          cursor: 'pointer',
           fontWeight: mode === 'history' ? '600' : '400',
           fontSize: '0.875rem',
           background: mode === 'history' ? 'var(--accent-primary)' : 'transparent',
           color: mode === 'history' ? 'var(--text-on-accent)' : 'var(--text-secondary)',
-          opacity: historyAvailable ? 1 : 0.5,
           transition: 'all 0.15s ease',
         }}
       >

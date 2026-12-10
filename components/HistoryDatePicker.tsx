@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState } from "react";
 import PickerField from "./PickerField";
 
 interface HistoryDatePickerProps {
@@ -11,41 +11,29 @@ interface HistoryDatePickerProps {
   vertical?: boolean;
 }
 
-export default function HistoryDatePicker({
-  current,
-  earliest,
-  latest,
-  onJump,
-  vertical,
-}: HistoryDatePickerProps) {
-  // Format date for date input (YYYY-MM-DD)
-  const formatDateInput = (date: Date) => {
-    return date.toISOString().split('T')[0];
-  };
+const twoDigits = (value: number) => String(value).padStart(2, '0');
+const dateField = (date: Date) =>
+  `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+const timeField = (date: Date) => `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
 
-  // Format time for time input (HH:MM)
-  const formatTimeInput = (date: Date) => {
-    const h = date.getHours().toString().padStart(2, '0');
-    const m = date.getMinutes().toString().padStart(2, '0');
-    return `${h}:${m}`;
-  };
+export default function HistoryDatePicker({ current, earliest, latest, onJump, vertical }: HistoryDatePickerProps) {
+  const [draft, setDraft] = useState<{ cursor: number; date: string; time: string } | null>(null);
+  const cursor = current.getTime();
+  const date = draft?.cursor === cursor ? draft.date : dateField(current);
+  const time = draft?.cursor === cursor ? draft.time : timeField(current);
+  if (draft && draft.cursor !== cursor) setDraft(null);
 
-  const [dateValue, setDateValue] = useState(formatDateInput(current));
-  const [timeValue, setTimeValue] = useState(formatTimeInput(current));
-
-  const handleJump = useCallback(() => {
-    const [hours, minutes] = timeValue.split(':').map(Number);
-    const newDate = new Date(`${dateValue}T00:00:00`);
-    if (!isNaN(newDate.getTime())) {
-      newDate.setHours(hours || 0, minutes || 0, 0, 0);
-      // Clamp to valid range
-      const clampedTime = Math.max(
-        earliest.getTime(),
-        Math.min(latest.getTime(), newDate.getTime())
-      );
-      onJump(new Date(clampedTime));
+  function seek(nextDate: string, nextTime: string) {
+    const timestamp = Date.parse(`${nextDate}T${nextTime}`);
+    if (!Number.isFinite(timestamp)) {
+      setDraft({ cursor, date: nextDate, time: nextTime });
+      return;
     }
-  }, [dateValue, timeValue, earliest, latest, onJump]);
+
+    const clamped = Math.max(earliest.getTime(), Math.min(latest.getTime(), timestamp));
+    setDraft(null);
+    if (clamped !== cursor) onJump(new Date(clamped));
+  }
 
   return (
     <div style={{
@@ -55,44 +43,25 @@ export default function HistoryDatePicker({
       gap: '0.375rem',
       flexWrap: vertical ? 'nowrap' : 'wrap',
       justifyContent: 'center',
+      width: vertical ? '100%' : undefined,
+      maxWidth: vertical ? '10rem' : undefined,
     }}>
       <PickerField
         type="date"
-        value={dateValue}
-        onChange={setDateValue}
-        min={formatDateInput(earliest)}
-        max={formatDateInput(latest)}
-        width="8.5rem"
+        label="History date"
+        value={date}
+        onChange={value => seek(value, time)}
+        min={dateField(earliest)}
+        max={dateField(latest)}
+        width={vertical ? '100%' : '8.5rem'}
       />
       <PickerField
         type="time"
-        value={timeValue}
-        onChange={setTimeValue}
-        width="7rem"
+        label="History time"
+        value={time}
+        onChange={value => seek(date, value)}
+        width={vertical ? '100%' : '7rem'}
       />
-      <button
-        type="button"
-        onClick={handleJump}
-        onMouseDown={(e) => e.stopPropagation()}
-        style={{
-          height: '32px',
-          boxSizing: 'border-box',
-          padding: '0 0.75rem',
-          borderRadius: '0.375rem',
-          border: 'none',
-          background: 'var(--accent-primary)',
-          color: 'var(--text-on-accent)',
-          fontSize: '0.8rem',
-          fontWeight: '500',
-          cursor: 'pointer',
-          transition: 'opacity 0.15s ease',
-          flexShrink: 0,
-        }}
-        onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
-        onMouseLeave={(e) => e.currentTarget.style.opacity = '1'}
-      >
-        Jump
-      </button>
     </div>
   );
 }

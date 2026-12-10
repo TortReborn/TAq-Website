@@ -36,13 +36,13 @@ export interface Territory {
   links?: string[];
   /** True when this territory is the owning guild's headquarters (live API field). */
   hq?: boolean;
-  /** Live defence rating from the Wynncraft API. */
-  defences?: TerritoryDefence;
+  /** Live defense rating from the Wynncraft API. */
+  defences?: TerritoryDefense;
   /** Live treasury rating from the Wynncraft API. */
   treasury?: TerritoryTreasury;
 }
 
-export type TerritoryDefence = 'VERY_LOW' | 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
+export type TerritoryDefense = 'VERY_LOW' | 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
 export type TerritoryTreasury = 'VERY_LOW' | 'LOW' | 'MEDIUM' | 'HIGH' | 'VERY_HIGH';
 
 export type LiveResourceType = 'EMERALD' | 'ORE' | 'WOOD' | 'FISH' | 'CROP';

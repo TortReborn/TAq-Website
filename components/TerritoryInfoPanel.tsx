@@ -1,17 +1,19 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { Territory, getContrastColor, currentGenerationByKey, fmtInt } from "@/lib/utils";
+import { Territory, getContrastColor } from "@/lib/utils";
+import TerritoryProduction from "@/components/TerritoryProduction";
+import TerritoryTreasury from "@/components/TerritoryTreasury";
+import { HQ_ICON, MAP_ICON_DIRECTORY } from "@/lib/territory-visuals";
 import {
   MAX_TOWER_LEVEL,
   MAX_AURA_LEVEL,
   MAX_VOLLEY_LEVEL,
   calculateEffectiveHP,
-  calculateAvgDPS,
+  calculateTowerDPS,
   calculateTotalHP,
   calculateTotalDamage,
   getDefenseTier,
-  getTreasuryTier,
   getRatingDisplay,
   formatTimeHeld,
   formatNumber,
@@ -38,6 +40,7 @@ interface TerritoryInfoPanelProps {
   territories: Record<string, Territory>;
   verboseData: Record<string, TerritoryVerboseData> | null;
   externalsData: TerritoryExternalsData | null;
+  history: boolean;
 }
 
 // Validate hex color format
@@ -140,6 +143,7 @@ export default function TerritoryInfoPanel({
   territories,
   verboseData,
   externalsData,
+  history,
 }: TerritoryInfoPanelProps) {
   // Theme detection
   const [isDarkMode, setIsDarkMode] = useState(true);
@@ -268,8 +272,8 @@ export default function TerritoryInfoPanel({
     return calculateEffectiveHP(healthLevel, defenseLevel, ownedConnections, isHQ, externals);
   }, [healthLevel, defenseLevel, ownedConnections, isHQ, externals]);
 
-  const avgDPS = useMemo(() => {
-    return calculateAvgDPS(damageLevel, attackSpeedLevel, ownedConnections, isHQ, externals);
+  const towerDPS = useMemo(() => {
+    return calculateTowerDPS(damageLevel, attackSpeedLevel, ownedConnections, isHQ, externals);
   }, [damageLevel, attackSpeedLevel, ownedConnections, isHQ, externals]);
 
   // Calculate total HP with bonuses
@@ -287,45 +291,12 @@ export default function TerritoryInfoPanel({
     return getDefenseTier(damageLevel, attackSpeedLevel, healthLevel, defenseLevel, auraLevel, volleyLevel, isHQ);
   }, [damageLevel, attackSpeedLevel, healthLevel, defenseLevel, auraLevel, volleyLevel, isHQ]);
 
-  // Get treasury info — prefer the live API rating, fall back to the time-held estimate
-  const treasuryInfo = useMemo(
-    () => getRatingDisplay(selectedTerritory?.territory.treasury) ?? getTreasuryTier(timeHeld),
-    [selectedTerritory?.territory.treasury, timeHeld]
-  );
+  const estimatedTreasury = !history && Number.isFinite(Date.parse(selectedTerritory?.territory.acquired ?? ''));
 
-  // Live defence rating from the API (live mode only; absent in history snapshots)
-  const liveDefenceInfo = useMemo(
+  // Live defense rating from the API (live mode only; absent in history snapshots)
+  const liveDefenseInfo = useMemo(
     () => getRatingDisplay(selectedTerritory?.territory.defences),
     [selectedTerritory?.territory.defences]
-  );
-
-  // Get resources from verboseData (base) + live API (current production)
-  const resources = useMemo(() => {
-    if (!selectedTerritory || !verboseData) return [];
-    const territoryVerbose = verboseData[selectedTerritory.name];
-    if (!territoryVerbose?.resources) return [];
-
-    const res = territoryVerbose.resources;
-    const current = currentGenerationByKey(selectedTerritory.territory);
-    const resourceList: { type: string; base: string; current: number | null }[] = [];
-    const add = (type: string, base: string) =>
-      resourceList.push({ type, base, current: current ? current[type] ?? null : null });
-
-    // Always show emerald output
-    if (res.emeralds) add('emeralds', res.emeralds);
-    // Show other resources if > 0
-    if (res.ore && res.ore !== '0') add('ore', res.ore);
-    if (res.wood && res.wood !== '0') add('wood', res.wood);
-    if (res.fish && res.fish !== '0') add('fish', res.fish);
-    if (res.crops && res.crops !== '0') add('crops', res.crops);
-
-    return resourceList;
-  }, [selectedTerritory, verboseData]);
-
-  // Whether any listed resource has a live current value to show
-  const hasCurrentProduction = useMemo(
-    () => resources.some((r) => r.current != null),
-    [resources]
   );
 
   if (!selectedTerritory) return null;
@@ -335,11 +306,17 @@ export default function TerritoryInfoPanel({
   return (
     <div
       id={panelId}
+      className="map-territory-inspection"
+      data-map-ui
+      role="region"
+      aria-label="Territory inspection"
+      onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
       style={{
         position: 'absolute',
-        top: '1rem',
+        top: 'var(--map-inspection-top, 1rem)',
         left: '1rem',
-        width: '320px',
+        width: 'min(320px, calc(100% - 2rem))',
+        zoom: 1.1,
         backgroundColor: 'var(--bg-card-solid)',
         border: '2px solid var(--border-color)',
         borderRadius: '0.5rem',
@@ -347,7 +324,7 @@ export default function TerritoryInfoPanel({
         zIndex: 1001,
         boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
         pointerEvents: 'auto',
-        maxHeight: 'calc(100vh - 8rem)',
+        maxHeight: 'calc((100dvh - var(--map-inspection-reserve, 8rem)) / 1.1)',
         overflowY: 'auto',
         userSelect: 'text',
         cursor: 'default',
@@ -360,9 +337,9 @@ export default function TerritoryInfoPanel({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
     >
-      {/* Close button */}
       <button
         onClick={onClose}
+        aria-label="Close territory inspection"
         style={{
           position: 'absolute',
           top: '0.5rem',
@@ -385,7 +362,6 @@ export default function TerritoryInfoPanel({
         ×
       </button>
 
-      {/* Territory Name */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -408,12 +384,13 @@ export default function TerritoryInfoPanel({
             borderRadius: '0.25rem',
             padding: '0.1rem 0.35rem',
           }}>
-            ★ HQ
+            <img src={`${MAP_ICON_DIRECTORY}/${HQ_ICON}.png`} alt="" width={14} height={11}
+              style={{ marginRight: '0.2rem', imageRendering: 'pixelated', verticalAlign: '-1px' }} />
+            HQ
           </span>
         )}
       </div>
 
-      {/* Guild Name */}
       <div style={{
         fontWeight: 'bold',
         fontSize: '1rem',
@@ -424,48 +401,9 @@ export default function TerritoryInfoPanel({
         {territory.guild.prefix && ` [${territory.guild.prefix}]`}
       </div>
 
-      {/* Resources — base production first, live current production second */}
-      {resources.length > 0 && (
-        <div style={{ marginBottom: '0.75rem' }}>
-          <div style={{
-            display: 'flex',
-            justifyContent: 'flex-end',
-            gap: '0.75rem',
-            fontSize: '0.7rem',
-            color: 'var(--text-secondary)',
-            marginBottom: '0.25rem',
-          }}>
-            <span style={{ minWidth: '60px', textAlign: 'right' }}>Base /hr</span>
-            {hasCurrentProduction && <span style={{ minWidth: '70px', textAlign: 'right' }}>Current /hr</span>}
-          </div>
-          {resources.map((res, i) => (
-            <div key={i} style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.75rem',
-              fontSize: '0.875rem',
-              color: 'var(--text-primary)',
-              marginBottom: '0.2rem',
-            }}>
-              <span style={{ textTransform: 'capitalize' }}>{res.type}</span>
-              <span style={{ display: 'flex', gap: '0.75rem' }}>
-                <span style={{ color: 'var(--text-secondary)', minWidth: '60px', textAlign: 'right' }}>
-                  +{fmtInt(parseInt(res.base, 10))}
-                </span>
-                {hasCurrentProduction && (
-                  <span style={{ fontWeight: 600, minWidth: '70px', textAlign: 'right' }}>
-                    {res.current != null ? `+${fmtInt(res.current)}` : '—'}
-                  </span>
-                )}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      <TerritoryProduction territory={territory} verboseData={verboseData?.[name]} history={history} />
 
-      {/* Time Held */}
-      {territory.acquired && timeHeld > 0 && (
+      {!history && territory.acquired && timeHeld > 0 && (
         <div style={{
           fontSize: '0.875rem',
           color: 'var(--text-primary)',
@@ -476,41 +414,29 @@ export default function TerritoryInfoPanel({
         </div>
       )}
 
-      {/* Treasury */}
-      {territory.acquired && timeHeld > 0 && (
-        <div style={{
-          fontSize: '0.875rem',
-          color: 'var(--text-primary)',
-          marginBottom: liveDefenceInfo ? '0.25rem' : '1rem'
-        }}>
-          <span style={{ color: 'var(--text-secondary)' }}>Treasury:</span>{' '}
-          <span style={{ color: treasuryInfo.color, fontWeight: '600' }}>
-            {treasuryInfo.tier}
-          </span>
-        </div>
-      )}
+      <div style={{ fontSize: '0.875rem', color: 'var(--text-primary)', marginBottom: '0.35rem' }}>
+        <TerritoryTreasury rating={history ? undefined : territory.treasury} timeHeld={estimatedTreasury ? timeHeld : undefined} />
+      </div>
 
-      {/* Defence (live API rating — distinct from the tower calculator below) */}
-      {liveDefenceInfo && (
+      {!history && <>
+      {liveDefenseInfo && (
         <div style={{
           fontSize: '0.875rem',
           color: 'var(--text-primary)',
           marginBottom: '1rem'
         }}>
-          <span style={{ color: 'var(--text-secondary)' }}>Defence:</span>{' '}
-          <span style={{ color: liveDefenceInfo.color, fontWeight: '600' }}>
-            {liveDefenceInfo.tier}
-          </span>
+          <span style={{ color: 'var(--text-secondary)' }}>Defense:</span>{' '}
+          <strong className="map-defense-rating" data-tier={liveDefenseInfo.tier}>
+            {liveDefenseInfo.tier}
+          </strong>
         </div>
       )}
 
-      {/* Divider */}
       <div style={{
         borderTop: '1px solid var(--border-color)',
         margin: '0.75rem 0',
       }} />
 
-      {/* Tower Section */}
       <div style={{
         fontWeight: 'bold',
         fontSize: '1rem',
@@ -521,7 +447,6 @@ export default function TerritoryInfoPanel({
         Tower
       </div>
 
-      {/* HQ Checkbox */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -545,7 +470,6 @@ export default function TerritoryInfoPanel({
         </label>
       </div>
 
-      {/* Base Stats Column Header */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -566,7 +490,6 @@ export default function TerritoryInfoPanel({
         </div>
       </div>
 
-      {/* Tower Stats */}
       <StatRow
         label="Damage"
         level={damageLevel}
@@ -595,7 +518,7 @@ export default function TerritoryInfoPanel({
       />
 
       <StatRow
-        label="Defence"
+        label="Defense"
         level={defenseLevel}
         maxLevel={MAX_TOWER_LEVEL}
         onDecrease={() => setDefenseLevel(Math.max(0, defenseLevel - 1))}
@@ -621,7 +544,6 @@ export default function TerritoryInfoPanel({
         displayValue={getVolleyDisplay(volleyLevel)}
       />
 
-      {/* Connections with +/- controls */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -693,7 +615,6 @@ export default function TerritoryInfoPanel({
         </div>
       </div>
 
-      {/* Externals with +/- controls - only shown when HQ is checked */}
       {isHQ && (
         <div style={{
           display: 'flex',
@@ -767,13 +688,11 @@ export default function TerritoryInfoPanel({
         </div>
       )}
 
-      {/* Divider */}
       <div style={{
         borderTop: '1px solid var(--border-color)',
         margin: '0.75rem 0',
       }} />
 
-      {/* Calculated Stats */}
       <div style={{
         fontSize: '0.875rem',
         marginBottom: '0.5rem',
@@ -790,7 +709,7 @@ export default function TerritoryInfoPanel({
       }}>
         <span style={{ color: 'var(--text-secondary)' }}>Damage Per Hit:</span>{' '}
         <span style={{ color: 'var(--text-primary)', fontWeight: '600' }}>
-          {formatNumber(totalDamage.min)}-{formatNumber(totalDamage.max)}
+          {formatNumber(totalDamage.min)}–{formatNumber(totalDamage.max)}
         </span>
       </div>
 
@@ -798,9 +717,9 @@ export default function TerritoryInfoPanel({
         fontSize: '0.875rem',
         marginBottom: '0.5rem',
       }}>
-        <span style={{ color: 'var(--text-secondary)' }}>Average DPS:</span>{' '}
+        <span style={{ color: 'var(--text-secondary)' }}>DPS:</span>{' '}
         <span style={{ color: 'var(--text-primary)', fontWeight: '600' }}>
-          {formatNumber(Math.round(avgDPS))}
+          {formatNumber(towerDPS.min)}–{formatNumber(towerDPS.max)}
         </span>
       </div>
 
@@ -818,10 +737,11 @@ export default function TerritoryInfoPanel({
         fontSize: '0.875rem',
       }}>
         <span style={{ color: 'var(--text-secondary)' }}>Defense:</span>{' '}
-        <span style={{ color: defenseTier.color, fontWeight: '600' }}>
+        <strong className="map-defense-rating" data-tier={defenseTier.tier}>
           {defenseTier.tier}
-        </span>
+        </strong>
       </div>
+      </>}
     </div>
   );
 }

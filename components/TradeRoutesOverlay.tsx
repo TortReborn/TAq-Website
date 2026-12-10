@@ -23,6 +23,7 @@ interface TradeRoutesOverlayProps {
   /** History timestamp, or null/undefined for live view. Selects the route
    *  era; before the trade-route epoch nothing renders. */
   timestampMs?: number | null;
+  enabled?: boolean;
 }
 
 // One cached graph per era URL — eras never change once loaded.
@@ -50,24 +51,25 @@ const centerPixel = (location: { start: [number, number]; end: [number, number] 
     (location.start[1] + location.end[1]) / 2,
   ]);
 
-const TradeRoutesOverlay = ({ territories, verboseData, timestampMs }: TradeRoutesOverlayProps) => {
+export function useTradeRoutes({ territories, verboseData, timestampMs, enabled = true }: TradeRoutesOverlayProps) {
   const isHistory = timestampMs !== null && timestampMs !== undefined;
-  const era = tradeRouteEraFor(isHistory ? timestampMs : null);
-
-  const [graph, setGraph] = useState<Record<string, TerritoryVerboseData> | null>(null);
+  const era = enabled ? tradeRouteEraFor(isHistory ? timestampMs : null) : null;
+  const url = era?.url;
+  const [loadedGraph, setLoadedGraph] = useState<{ url: string; data: Record<string, TerritoryVerboseData> } | null>(null);
+  const graph = url === VERBOSE_DATA_URL && verboseData
+    ? verboseData
+    : loadedGraph?.url === url ? loadedGraph?.data : null;
 
   useEffect(() => {
-    if (!era) { setGraph(null); return; }
-    // The present-day graph may already be in memory via props
-    if (!isHistory && verboseData) { setGraph(verboseData); return; }
+    if (!url || graph) return;
     let cancelled = false;
-    fetchGraph(era.url)
-      .then((data) => { if (!cancelled) setGraph(data); })
+    fetchGraph(url)
+      .then((data) => { if (!cancelled) setLoadedGraph({ url, data }); })
       .catch((error) => console.error('Failed to fetch trade routes:', error));
     return () => { cancelled = true; };
-  }, [era, isHistory, verboseData]);
+  }, [graph, url]);
 
-  const tradeRoutes = useMemo(() => {
+  return useMemo(() => {
     if (!era || !graph) return [];
 
     const routes: TradeRoute[] = [];
@@ -112,7 +114,10 @@ const TradeRoutesOverlay = ({ territories, verboseData, timestampMs }: TradeRout
 
     return routes;
   }, [era, graph, territories, isHistory]);
+}
 
+const TradeRoutesOverlay = (props: TradeRoutesOverlayProps) => {
+  const tradeRoutes = useTradeRoutes(props);
   if (tradeRoutes.length === 0) return null;
 
   return (
