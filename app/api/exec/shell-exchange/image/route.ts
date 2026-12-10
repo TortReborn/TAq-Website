@@ -102,7 +102,7 @@ export async function GET(request: NextRequest) {
     if (!bytes) {
       const placeholder = await getPlaceholder();
       return new NextResponse(placeholder, {
-        headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=60' },
+        headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=60' },
       });
     }
 
@@ -110,7 +110,7 @@ export async function GET(request: NextRequest) {
 
     const headers: Record<string, string> = {
       'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': 'private, max-age=31536000, immutable',
     };
     if (etag) headers['ETag'] = etag;
 
@@ -118,7 +118,7 @@ export async function GET(request: NextRequest) {
   } catch {
     const placeholder = await getPlaceholder();
     return new NextResponse(placeholder, {
-      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=60' },
+      headers: { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=60' },
     });
   }
 }
