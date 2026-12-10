@@ -1,7 +1,16 @@
 "use client";
 
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useId } from "react";
+import dynamic from "next/dynamic";
 import { Territory, getContrastColor, coordToPixel } from "@/lib/utils";
+import type { RecentSnipe } from "@/lib/recent-snipes";
+
+const RecentSnipes = dynamic(() => import("@/components/RecentSnipes"), {
+  ssr: false,
+  loading: () => <p className="map-snipes-status" role="status">Loading recent snipes…</p>,
+});
+
+const tabs = ['leaders', 'snipes'] as const;
 
 /** Collapsed-state preference, remembered separately per breakpoint. */
 const storageKey = (small: boolean) =>
@@ -10,6 +19,7 @@ const storageKey = (small: boolean) =>
 interface GuildTerritoryCountProps {
   territories: Record<string, Territory>;
   onGuildClick?: (guildName: string) => void;
+  onSnipeClick: (snipe: RecentSnipe) => void;
   guildColors: Record<string, string>;
   showLandView?: boolean;
 }
@@ -39,8 +49,10 @@ const formatArea = (area: number): string => {
   return `${area.toFixed(0)} m²`;
 };
 
-function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandView = false }: GuildTerritoryCountProps) {
+function GuildTerritoryCount({ territories, onGuildClick, onSnipeClick, guildColors, showLandView = false }: GuildTerritoryCountProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [tab, setTab] = useState<typeof tabs[number]>('leaders');
+  const tabId = useId();
   const [isMobile, setIsMobile] = useState(false);
   const [hasInitialized, setHasInitialized] = useState(false);
   const [isDarkMode, setIsDarkMode] = useState(true);
@@ -249,9 +261,9 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
             // Stop propagation to prevent map interaction
             e.stopPropagation();
           }}
+          onKeyDown={event => event.stopPropagation()}
           className="guild-territory-count"
         >
-          {/* Header with close button - fixed, non-scrollable */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
@@ -260,12 +272,22 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
             borderBottom: '1px solid var(--border-color)',
             flexShrink: 0
           }}>
-            <h3 style={{
-              margin: 0,
-              fontWeight: 'bold',
-              fontSize: '0.95rem',
-              color: 'var(--accent-color)',
-            }}>{showLandView ? 'Land Held' : 'Territory Leaders'}</h3>
+            <div className="map-sidebar-tabs" role="tablist" aria-label="Territory activity" onKeyDown={event => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+              event.preventDefault();
+              event.stopPropagation();
+              const next = event.key === 'Home' || (event.key !== 'End' && tab === 'snipes') ? 0 : 1;
+              setTab(tabs[next]);
+              event.currentTarget.querySelectorAll('button')[next]?.focus();
+            }}>
+              {tabs.map(key => (
+                <button key={key} type="button" className="map-sidebar-tab" role="tab"
+                  id={`${tabId}-${key}`} aria-controls={`${tabId}-${key}-panel`}
+                  aria-selected={key === tab} tabIndex={key === tab ? 0 : -1} onClick={() => setTab(key)}>
+                  {key === 'snipes' ? 'Recent Snipes' : showLandView ? 'Land Held' : 'Territory Leaders'}
+                </button>
+              ))}
+            </div>
             <button
               onClick={() => setCollapsed(true)}
               style={{
@@ -296,7 +318,6 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
             </button>
           </div>
           
-          {/* Scrollable content area */}
           <div style={{
             flex: 1,
             overflowY: 'auto',
@@ -312,8 +333,6 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
           onMouseDown={(e) => {
             // Stop propagation to prevent map panning
             e.stopPropagation();
-            // Prevent text selection
-            e.preventDefault();
           }}
           onMouseMove={(e) => {
             // Stop propagation to prevent map panning
@@ -337,7 +356,8 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
           }}
           className="guild-list-container"
           >
-      {guildStats.length > 0 ? (
+      <div role="tabpanel" id={`${tabId}-leaders-panel`} aria-labelledby={`${tabId}-leaders`} hidden={tab !== 'leaders'}>
+      {tab === 'leaders' && (guildStats.length > 0 ? (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {guildStats.map((guild, index) => (
             <li
@@ -395,7 +415,14 @@ function GuildTerritoryCount({ territories, onGuildClick, guildColors, showLandV
         </ul>
       ) : (
         <p style={{ textAlign: 'center', color: 'var(--text-secondary)', margin: 0 }}>No guilds hold territory.</p>
-      )}
+      ))}
+      </div>
+      <div role="tabpanel" id={`${tabId}-snipes-panel`} aria-labelledby={`${tabId}-snipes`} hidden={tab !== 'snipes'}>
+        {tab === 'snipes' && <RecentSnipes onJump={snipe => {
+          if (isMobile) setIsCollapsed(true);
+          onSnipeClick(snipe);
+        }} />}
+      </div>
           </div>
       
       <style jsx>{`

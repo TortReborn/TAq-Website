@@ -82,6 +82,39 @@ test.describe('map page — performance budgets', () => {
     expect((await full.body()).length).toBeLessThan(6 * 1024 * 1024);
   });
 
+  test('recent snipes load on demand and a drysnipe jumps to the exact capture', async ({ page }) => {
+    await stubMapData(page);
+    await stubHistory(page, ['Detlas'], '2026-10-30T00:00:00.000Z', '2026-11-18T00:00:00.000Z');
+    const capturedAt = '2026-11-18T00:01:23.456Z';
+    let feedRequests = 0;
+    await page.route('**/api/map-history/snipes', route => {
+      feedRequests++;
+      return route.fulfill({ json: { snipes: [
+        { territory: 'Detlas', attacker: 'Recorded Guild', defender: 'Previous Guild', capturedAt, connectionsHeld: 5, connectionsTotal: 5 },
+        { territory: 'Selchar', attacker: 'Other Guild', defender: 'Previous Guild', capturedAt: '2026-11-17T23:00:00.000Z', connectionsHeld: 2, connectionsTotal: 4 },
+      ] } });
+    });
+    await page.goto('/map?renderer=svg');
+    await waitForLiveTerritories(page);
+    const leaders = page.getByRole('tab', { name: 'Territory Leaders' });
+    await expect(leaders).toHaveAttribute('aria-selected', 'true');
+    expect(feedRequests).toBe(0);
+
+    await page.getByRole('tab', { name: 'Recent Snipes' }).click();
+    const snipes = page.getByRole('tabpanel', { name: 'Recent Snipes' });
+    const drysnipe = snipes.getByRole('button', { name: /Detlas.*5\/5 conns.*Drysnipe/ });
+    await expect(drysnipe).toBeVisible();
+    const otherSnipe = snipes.getByRole('button', { name: /Selchar.*2\/4 conns/ });
+    await expect(otherSnipe).toBeVisible();
+    await snipes.getByRole('checkbox', { name: 'Drysnipe only' }).check();
+    await expect(otherSnipe).toHaveCount(0);
+    await drysnipe.click();
+
+    await expect(page.getByTestId('history-controls-panel')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('history-slider-position'))).toBe(capturedAt);
+    await expect(page.locator('[data-territory-name="Detlas"]')).toHaveAttribute('data-highlight', 'selected');
+  });
+
   test('overview and zoom use the same full-resolution image and cull territory overlays', async ({ page }) => {
     await stubMapData(page);
     const console = captureConsole(page);
