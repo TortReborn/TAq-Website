@@ -258,6 +258,7 @@ function classifyTerritoryEra(name: string, events: Array<[number, number]>): Ex
   const oldCount = firstEventAfter(events, REKINDLED_CUTOFF_SEC - 1);
   if (oldCount === 0) return 'new';
   if (oldCount === events.length) return 'old';
+  // A few stray pre-Rekindled backfill rows do not make a current territory exist in that era.
   return oldCount < 5 && oldCount / events.length < 0.05 ? 'new' : 'both';
 }
 
@@ -595,6 +596,8 @@ export function mergeExchangeStores(
     incomingByTerritory[territory].push([sec, guild]);
   }
 
+  // Keep the existing event pairs. A history chunk should only allocate pairs
+  // for its own rows, even when it touches every territory in the map.
   const territoryEvents = incomingByTerritory.map((rows, index) =>
     mergeChronological(existing.territoryEvents[index] ?? [], rows),
   );

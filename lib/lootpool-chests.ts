@@ -38,6 +38,17 @@ export type WynnLootPool = {
   rewards?: WynnLootReward[];
 };
 
+const CAMP_ORDER = [
+  'Canyon of the Lost Excursion (South)',
+  'Canyon of the Lost Excursion (North)',
+  'The Corkus Traversal',
+  'Molten Heights Hike',
+  'Sky Islands Exploration',
+  'Silent Expanse Expedition',
+  'The Fruma Foray (West)',
+  'The Fruma Foray (East)',
+];
+
 const RAID_ORDER = [
   'Nest of the Grootslangs',
   "Orphion's Nexus of Light",
@@ -83,32 +94,37 @@ function toChestItem(reward: WynnLootReward, shinyTrackers: Record<string, strin
 }
 
 function toChestPool(pool: WynnLootPool, shinyTrackers: Record<string, string>): LootChestPool {
-  const items = (pool.rewards || [])
-    .map((reward) => toChestItem(reward, shinyTrackers))
-    .filter((item): item is LootChestItem => item !== null)
-    .filter((item, index, all) => all.findIndex((other) => other.name === item.name) === index)
-    .map((item, index) => ({ item, index }))
-    .sort((a, b) => tierRank(a.item) - tierRank(b.item) || a.index - b.index)
-    .map(({ item }) => item);
+  const itemsByName = new Map<string, LootChestItem>();
+  for (const reward of pool.rewards || []) {
+    const item = toChestItem(reward, shinyTrackers);
+    if (!item) continue;
+    const previous = itemsByName.get(item.name);
+    if (!previous || (item.shiny && !previous.shiny)) {
+      itemsByName.set(item.name, item);
+    } else if (!previous.shiny && !item.shiny) {
+      previous.amount += item.amount;
+    }
+  }
 
+  const items = [...itemsByName.values()].sort((a, b) => tierRank(a) - tierRank(b));
   return { name: pool.name || 'Unknown', items };
+}
+
+function poolRank(name: string, order: readonly string[]): number {
+  const index = order.indexOf(name);
+  return index === -1 ? order.length : index;
 }
 
 export function buildLootChests(pools: WynnLootPool[], shinyTrackers: Record<string, string> = {}): LootChestsPayload {
   const lootruns = pools
     .filter((pool) => pool.type === 'CAMP' && pool.name)
-    .map((pool) => toChestPool(pool, shinyTrackers));
+    .map((pool) => toChestPool(pool, shinyTrackers))
+    .sort((a, b) => poolRank(a.name, CAMP_ORDER) - poolRank(b.name, CAMP_ORDER));
 
   const raids = pools
     .filter((pool) => pool.type === 'RAID' && pool.name)
     .map((pool) => toChestPool(pool, shinyTrackers))
-    .sort((a, b) => {
-      const rank = (name: string) => {
-        const index = RAID_ORDER.indexOf(name);
-        return index === -1 ? RAID_ORDER.length : index;
-      };
-      return rank(a.name) - rank(b.name);
-    });
+    .sort((a, b) => poolRank(a.name, RAID_ORDER) - poolRank(b.name, RAID_ORDER));
 
   return { lootruns, raids };
 }

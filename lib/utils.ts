@@ -36,6 +36,7 @@ export interface Territory {
   links?: string[];
   /** True when this territory is the owning guild's headquarters (live API field). */
   hq?: boolean;
+  /** Live defense rating from the Wynncraft API. */
   defences?: TerritoryDefense;
   /** Live treasury rating from the Wynncraft API. */
   treasury?: TerritoryTreasury;

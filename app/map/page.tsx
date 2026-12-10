@@ -33,7 +33,8 @@ import { buildInitialOwnerMap, buildSnapshotAt, expandSnapshot } from "@/lib/his
 import { HISTORY_CELL_MS, historyCellStart, useMapHistoryData } from "@/hooks/useMapHistoryData";
 import { shouldRenderTerritory } from "@/lib/retired-territories";
 import { isReconstructed, reconstructAt, RECONSTRUCTION_END } from "@/lib/reconstruction";
-import { ROL_UPDATE_CUTOFF_MS } from "@/lib/territory-abbreviations";
+import { canonicalTerrName, ROL_UPDATE_CUTOFF_MS } from "@/lib/territory-abbreviations";
+import type { RecentSnipe } from "@/lib/recent-snipes";
 import { mapLog, mapError, mapTime, timedFetch } from "@/lib/map-logger";
 import { fetchVerboseData } from "@/lib/verbose-data-client";
 import { computeLandViewClusters } from "@/lib/territoryComputation";
@@ -241,6 +242,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
       camera.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
       camera.style.visibility = 'visible';
 
+      // Avoid reconciling all visible SVG labels for each interpolated frame.
       if (labelScaleRef.current !== zoom && (!wheelZoomRef.current ||
           Math.abs(zoom / labelScaleRef.current - 1) >= 0.12)) {
         labelScaleRef.current = zoom;
@@ -297,14 +299,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     }
   }, []);
 
-  // ── Animated transforms (region/guild zoom, reset view) ────────────────
-  // One tracked timeout for the whole animation lifecycle. Each animated jump
-  // previously scheduled its own untracked setTimeout(…, 2000) against a 0.8s
-  // transition, so a second jump within that window let the FIRST timeout turn
-  // the transition off mid-flight — the map snapped to its target instantly or
-  // partway through the motion. The oversized window also left the transition
-  // active long after the motion ended, so panning/zooming right after a jump
-  // rubber-banded and then snapped.
   const animTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const startAnimatedTransform = useCallback((pos: { x: number; y: number }, scl: number) => {
@@ -400,6 +394,8 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
   const seasons = useSeasons(viewMode === 'history');
   const [historyTimestamp, setHistoryTimestamp] = useState<Date | null>(null);
+  const [snipeJump, setSnipeJump] = useState<RecentSnipe | null>(null);
+  const [latestKnownCapture, setLatestKnownCapture] = useState(0);
   const historyTimestampRef = useRef<Date | null>(null);
   const linkedHistoryDate = useRef<Date | null>(null);
   const useSavedHistoryDate = useRef(true);
@@ -448,10 +444,13 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(10);
   const {
-    range: historyRange, metadata: historyMetadata, snapshot: initialSnapshot, cells: historyCells,
+    range: loadedRange, metadata: historyMetadata, snapshot: initialSnapshot, cells: historyCells,
     archiveProgress, loadRange, loadMetadata, preloadSnapshot, loadCell, hasCell,
     ensureExchangeData, reset: resetHistoryData,
   } = useMapHistoryData();
+  const historyRange = useMemo(() => loadedRange && latestKnownCapture > Date.parse(loadedRange.latest)
+    ? { ...loadedRange, latest: new Date(latestKnownCapture).toISOString() }
+    : loadedRange, [loadedRange, latestKnownCapture]);
   const historyBounds = useMemo(
     () => historyRange ? { ...historyRange, ...historyMetadata } : null,
     [historyRange, historyMetadata],
@@ -801,6 +800,22 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     handleTimeChange(date);
   }, [handleTimeChange]);
 
+  const handleSnipeJump = useCallback((snipe: RecentSnipe) => {
+    const time = Date.parse(snipe.capturedAt);
+    if (!Number.isFinite(time)) return;
+    const date = new Date(time);
+    setLatestKnownCapture(latest => Math.max(latest, time));
+    setSnipeJump(snipe);
+    setViewMode('history');
+    setIsPlaying(false);
+    setConflictBounds(null);
+    setIsConflictFocused(false);
+    setHistoryTimestamp(date);
+    historyTimestampRef.current = date;
+    preloadHistory();
+    preloadSnapshot(date);
+  }, [preloadHistory, preloadSnapshot]);
+
   const handleConflictJump = useCallback((start: Date, end: Date) => {
     setViewMode('history');
     setIsPlaying(false);
@@ -919,7 +934,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     ? computeLandViewClusters(territories, verboseData, effectiveGuildColors)
     : landViewClusters, [pixiReady, landView, workerUnavailable, territories, verboseData, effectiveGuildColors, landViewClusters]);
 
-  // Unified snapshot lookup — single binary search derives index + expanded territories.
   const initialOwnerMap = useMemo(() => targetStore && historyMetadata?.initialOwners
     ? buildInitialOwnerMap(historyMetadata.initialOwners, targetStore)
     : undefined, [targetStore, historyMetadata]);
@@ -1073,7 +1087,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     [historyBounds]
   );
 
-  // No longer need snapshotTimestamps — timeline snaps to 10-min boundaries
 
   // Prevent body scrolling and overscroll on this page
   useEffect(() => {
@@ -1307,6 +1320,18 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     }, zoom);
   }, [territoryEntries, landView, clampScale, startAnimatedTransform]);
 
+  useEffect(() => {
+    if (!snipeJump) return;
+    if (historyTimestamp?.getTime() !== Date.parse(snipeJump.capturedAt)) {
+      setSnipeJump(null);
+      return;
+    }
+    const name = canonicalTerrName(snipeJump.territory);
+    if (!containerSize?.width || historyTerritories?.[name]?.guild.name !== snipeJump.attacker) return;
+    searchToTerritory(name);
+    setSnipeJump(null);
+  }, [snipeJump, historyTimestamp, historyTerritories, containerSize, searchToTerritory]);
+
   const handleTerritoryHover = useCallback((name: string) => {
     setHoveredTerritoryName(name);
   }, []);
@@ -1370,7 +1395,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     startAnimatedTransform(newPosition, newScale);
   }, [displayTerritories, clampScale, startAnimatedTransform]);
 
-  // Region zoom presets (game coordinates: [minX, minZ, maxX, maxZ])
   // Region zoom presets — game coords [X, Z] where more negative Z = further north on map
   const REGION_BOUNDS: Record<string, { minX: number; minZ: number; maxX: number; maxZ: number }> = {
     Wynn:  { minX: -800, minZ: -2225, maxX: 1400, maxZ: -75 },
@@ -1433,7 +1457,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
         alignItems: 'center',
         padding: '0.25rem'
       }}>
-        {/* Map Container */}
         <div
           ref={containerRef}
           className="map-container"
@@ -1459,49 +1482,41 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             anchor.style.transform = `translate(${left ? '-100%' : '0'}, ${up ? '-100%' : '0'})`;
           }}
           onMouseDown={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseDown(e);
             }
           }}
           onMouseMove={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseMove(e);
             }
           }}
           onMouseUp={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseUp();
             }
           }}
           onMouseLeave={(e) => {
-            // Only handle mouse events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleMouseUp();
             }
           }}
           onTouchStart={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchStart(e);
             }
           }}
           onTouchMove={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchMove(e);
             }
           }}
           onTouchEnd={(e) => {
-            // Only handle touch events if they're not from the guild territory panel
             if (!e.target || !(e.target as Element).closest('.guild-territory-count')) {
               handleTouchEnd(e);
             }
           }}
         >
-          {/* Map and Territory Overlays (both transformed together) */}
           <div
             ref={cameraRef}
             className={isAnimating ? 'map-camera-animated' : undefined}
@@ -1565,7 +1580,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                 />
               </>
             )}
-            {/* Territory Overlays - positioned in map pixel coordinates */}
             {!pixiShowing && showTerritories && !landView && (
               <svg
                 data-territory-layer
@@ -1598,7 +1612,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                 ))}
               </svg>
             )}
-            {/* Land View Overlay - merged guild territories */}
             {!pixiShowing && showTerritories && landView && (
               <LandViewOverlay
                 territories={displayTerritories}
@@ -1610,10 +1623,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
                 opaqueFill={opaqueFill}
               />
             )}
-            {/* Trade routes - only show when enabled, territories are visible, and Land View is off.
-                Anchored to the DISPLAYED territories (historical snapshot in
-                history mode) and era-selected by timestamp — no routes render
-                before 1.20 introduced them (lib/trade-routes.ts). */}
             {!pixiShowing && showTradeRoutes && showTerritories && !landView && (viewMode === 'live' || historyTimestampMs !== null) && (
               <TradeRoutesOverlay
                 territories={displayTerritories}
@@ -1653,8 +1662,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             />
           )}
 
-          {/* History loading overlay — shown when loading history data takes
-              more than a beat (see showHistoryLoadingOverlay's delay) */}
           {showHistoryLoadingOverlay && historyOverlayWanted && (
             <div style={{
               position: 'absolute',
@@ -1717,7 +1724,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
           {viewMode === 'history' && historyTimestamp && (
             <WarStateBanner current={historyTimestamp} gaps={historyGapDates} onJump={handleJumpToDate} />
           )}
-          {/* Guild Land Tooltip - shown when hovering over land view polygons */}
           {landView && hoveredGuildInfo && (
             <div
               style={{
@@ -1761,7 +1767,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
           <TerritorySearch names={searchableTerritories} onSelect={searchToTerritory} />
 
-          {/* Territory Info Panel - shown when a territory is clicked */}
           <TerritoryInfoPanel
             selectedTerritory={selectedTerritory}
             onClose={() => setSelectedTerritoryName(null)}
@@ -1773,9 +1778,8 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             history={viewMode === 'history'}
           />
           
-          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} guildColors={effectiveGuildColors} showLandView={landView} />
+          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} onSnipeClick={handleSnipeJump} guildColors={effectiveGuildColors} showLandView={landView} />
 
-          {/* Zoom Controls */}
           <div style={{
             position: 'absolute',
             top: compactHistoryTools ? '3.75rem' : undefined,
@@ -1789,7 +1793,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             // stay reachable no matter where the user parks the panel.
             zIndex: 20
           }}>
-            {/* Region Zoom Button */}
             <div style={{ position: 'relative' }}>
               <button
                 onClick={() => setShowRegionMenu(prev => !prev)}
@@ -1955,8 +1958,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             
           </div>
 
-          {/* Factions Panel - positioned above bottom-right controls.
-              Mounted on first open so its chunk stays out of the initial load. */}
           {showFactions && <FactionPanel
             isOpen={showFactions}
             onClose={() => setShowFactions(false)}
@@ -1965,7 +1966,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             availableGuilds={availableGuilds}
           />}
 
-          {/* Chronicle Panel — alliances & events at the shown moment */}
           {showChronicle && <ChroniclePanel
             isOpen={showChronicle}
             onClose={() => setShowChronicle(false)}
@@ -1976,7 +1976,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             containerBounds={containerSize}
           />}
 
-          {/* Conflict Finder Panel */}
           {showConflictFinder && <ConflictFinder
             isOpen={showConflictFinder}
             onClose={() => setShowConflictFinder(false)}
@@ -2000,7 +1999,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             }}
           />}
 
-          {/* Bottom Right Controls Container - Mode selector + Factions + Settings */}
           <div style={{
             position: 'absolute',
             bottom: '1rem',
@@ -2009,18 +2007,14 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             flexDirection: 'row',
             alignItems: 'flex-end',
             gap: '0.5rem',
-            // Was 15 — the same as the history panel, which renders later and so
-            // won the tie and swallowed clicks on Live/History/Factions.
             zIndex: 20,
           }}>
-            {/* Mode Selector - always to the left */}
             <MapModeSelector
               mode={viewMode}
               onModeChange={handleModeChange}
               onHistoryIntent={viewMode === 'live' ? preloadHistory : undefined}
             />
 
-            {/* Chronicle Button — community alliances & events layer */}
             <button
               data-testid="chronicle-toggle"
               data-tour="chronicle-toggle"
@@ -2063,7 +2057,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               <BookOpen size={20} strokeWidth={2} />
             </button>
 
-            {/* Factions Button */}
             <button
               data-tour="factions-toggle"
               onClick={() => {
@@ -2105,11 +2098,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
               <Flag size={20} strokeWidth={2} />
             </button>
 
-            {/* Conflict Finder entry point removed for now — the panel code and
-                its wiring (showConflictFinder, ensureExchangeData, handleConflictJump)
-                are kept so it can be re-added later. */}
 
-            {/* Settings Button or Panel */}
             {showSettings ? (
               <MapSettings
                 isOpen={showSettings}
@@ -2167,7 +2156,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
         </div>
 
-        {/* History Controls - Outside the overflow:hidden map container so tooltip isn't clipped */}
         {viewMode === 'history' && historyBounds && historyTimestamp && (
           <div
             onMouseDown={(e) => e.stopPropagation()}
@@ -2209,7 +2197,6 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
           </div>
         )}
 
-        {/* First-visit tour of the history view */}
         <OnboardingTour {...tour} />
       </div>
     </main>

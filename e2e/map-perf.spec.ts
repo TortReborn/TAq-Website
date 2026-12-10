@@ -82,6 +82,41 @@ test.describe('map page — performance budgets', () => {
     expect((await full.body()).length).toBeLessThan(6 * 1024 * 1024);
   });
 
+  test('recent snipes load on demand and a drysnipe jumps to the exact capture', async ({ page }) => {
+    await stubMapData(page);
+    await stubHistory(page, ['Detlas'], '2026-10-30T00:00:00.000Z', '2026-11-18T00:00:00.000Z');
+    const capturedAt = '2026-11-18T00:01:23.456Z';
+    let feedRequests = 0;
+    await page.route('**/api/map-history/snipes', route => {
+      feedRequests++;
+      return route.fulfill({ json: { snipes: [
+        { territory: 'Detlas', attacker: 'Recorded Guild', defender: 'Previous Guild', attackerPrefix: 'TAq', defenderPrefix: 'ESI', capturedAt, connectionsHeld: 5, connectionsTotal: 5 },
+        { territory: 'Selchar', attacker: 'Other Guild', defender: 'Previous Guild', capturedAt: '2026-11-17T23:00:00.000Z', connectionsHeld: 2, connectionsTotal: 4 },
+      ] } });
+    });
+    await page.goto('/map?renderer=svg');
+    await waitForLiveTerritories(page);
+    const leaders = page.getByRole('tab', { name: 'Territory Leaders' });
+    await expect(leaders).toHaveAttribute('aria-selected', 'true');
+    expect(feedRequests).toBe(0);
+
+    await page.getByRole('tab', { name: 'Recent Snipes' }).click();
+    const snipes = page.getByRole('tabpanel', { name: 'Recent Snipes' });
+    const drysnipe = snipes.getByRole('button', { name: /Detlas.*5\/5 conns.*Drysnipe/ });
+    await expect(drysnipe).toBeVisible();
+    await expect(drysnipe.getByText('Attacker: TAq', { exact: true })).toBeVisible();
+    await expect(drysnipe.getByText('Defender: ESI', { exact: true })).toBeVisible();
+    const otherSnipe = snipes.getByRole('button', { name: /Selchar.*2\/4 conns/ });
+    await expect(otherSnipe).toBeVisible();
+    await snipes.getByRole('checkbox', { name: 'Drysnipe only' }).check();
+    await expect(otherSnipe).toHaveCount(0);
+    await drysnipe.click();
+
+    await expect(page.getByTestId('history-controls-panel')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem('history-slider-position'))).toBe(capturedAt);
+    await expect(page.locator('[data-territory-name="Detlas"]')).toHaveAttribute('data-highlight', 'selected');
+  });
+
   test('overview and zoom use the same full-resolution image and cull territory overlays', async ({ page }) => {
     await stubMapData(page);
     const console = captureConsole(page);
@@ -96,7 +131,7 @@ test.describe('map page — performance budgets', () => {
       return [img.naturalWidth, img.naturalHeight];
     })).toEqual([4262, 6644]);
     await waitForLiveTerritories(page);
-    await expect(page.locator('.site-splash')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'The Aquarium', exact: true })).toHaveCount(0);
     await expect(page.locator('svg[data-territory-layer]')).toHaveCount(1);
     expect(requests.filter(path => path === '/api/territories')).toHaveLength(1);
     const mapImages = () => requests.filter(path => path.startsWith('/images/map/') && !path.startsWith('/images/map/icons/'));
@@ -121,6 +156,7 @@ test.describe('map page — performance budgets', () => {
     const saved = await waitForTransform();
     await page.reload();
     await expect(overlays.first()).toBeAttached();
+    await expect(page.getByRole('heading', { name: 'The Aquarium', exact: true })).toHaveCount(0);
     await expect.poll(waitForTransform).toEqual(saved);
     const requestsAfterReload = mapImages();
     await page.mouse.move(350, 400);
@@ -279,7 +315,7 @@ test.describe('map page — performance budgets', () => {
     await page.goto('/map/history?renderer=svg', { waitUntil: 'domcontentloaded' });
     await expect(page.getByTestId('history-controls-panel')).toBeVisible();
     await expect(page.locator('[data-territory-name]').first()).toBeAttached();
-    await expect(page.locator('.site-splash')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'The Aquarium', exact: true })).toHaveCount(0);
     expect(requests).toContain('/api/map-history/bounds');
     expect(requests).not.toContain('/api/territories');
   });
@@ -319,8 +355,14 @@ test.describe('map page — performance budgets', () => {
       const tooltip = page.getByRole('tooltip');
       await expect(tooltip).toContainText('Detlas');
       await expect(tooltip.getByRole('row', { name: /emeralds.*18,000.*21,600/i })).toBeVisible();
+      await expect(tooltip.getByRole('rowheader', { name: 'emeralds' })).toHaveCSS(
+        'color', renderer === 'pixi' ? 'rgb(101, 223, 161)' : 'rgb(23, 97, 59)',
+      );
       await expect(tooltip.getByRole('rowheader', { name: 'ore' })).toHaveCount(0);
       await expect(tooltip).toContainText('Treasury High');
+      await expect(tooltip.getByText('High', { exact: true })).toHaveCSS(
+        'color', renderer === 'pixi' ? 'rgb(255, 172, 118)' : 'rgb(150, 66, 14)',
+      );
       await expect(tooltip).toContainText('Defense Very High');
       await expect(tooltip.getByText('Very High', { exact: true })).toHaveCSS(
         'color', renderer === 'pixi' ? 'rgb(255, 142, 155)' : 'rgb(166, 33, 48)',
@@ -614,7 +656,7 @@ test.describe('map page — performance budgets', () => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await page.goto('/map?renderer=svg', { waitUntil: 'domcontentloaded' });
       await expect(page.getByAltText('Wynncraft Map')).toBeVisible();
-      await expect(page.locator('.site-splash')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: 'The Aquarium', exact: true })).toHaveCount(0);
       await expect(page.getByTitle('Reset View')).toBeEnabled();
       await expect(page.locator('[data-territory-name]')).toHaveCount(0);
     } finally {

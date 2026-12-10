@@ -27,15 +27,15 @@ describe('queue text (in step with the bot)', () => {
     const rows = [
       row('Eve', 'war', 20, 'high', 'last_resort'),
       row('Dee', null, 4, 'low', 'give_when_full'),
-      row('Cy', 'war', 5, 'high', 'give_when_available', true, null),
       row('Ann_1', 'war', 3, 'very_high', 'give_when_available'),
       row('Bob', 'raid', 2, 'very_high', 'give_when_available'),
       row('Bob', 'war', 1, 'high', 'give_when_available'),
+      row('Cy', 'war', 5, 'high', 'give_when_available', true, null),
       row('Asleep', 'war', 9, 'high', 'dormant'),
       row('Left', 'war', 9, 'very_high', 'give_when_available', false),
     ];
     expect(queueText(rows)).toBe([
-      '__**Give when available**__', '❤️ @Ann_1: 3', '❤️ @Bob: 3', '🧡 `Cy`: 5', '',
+      '__**Give when available**__', '❤️ @Ann_1: 3', '❤️ @Bob: 2', '🧡 @Bob: 1', '🧡 `Cy`: 5', '',
       '__**Give when full**__', '💚 @Dee: 4', '',
       '__**Give if no other option**__', '🧡 @Eve: 20',
     ].join('\n'));

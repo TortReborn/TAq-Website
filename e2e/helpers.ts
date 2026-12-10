@@ -34,7 +34,7 @@ export function captureConsole(page: Page): ConsoleCapture {
   return capture;
 }
 
-/** Navigate to /map with a clean slate (no persisted viewport/mode/caches). */
+/** Navigate to /map with a clean slate. */
 export async function gotoMapFresh(page: Page): Promise<void> {
   await page.goto('/map?renderer=svg');
   // Clear map-related persistence written by any earlier navigation, then
@@ -46,10 +46,6 @@ export async function gotoMapFresh(page: Page): Promise<void> {
     sessionStorage.clear();
     localStorage.setItem('map_history_tour_complete', 'true');
     localStorage.setItem('map-debug', '1');
-    return new Promise<void>((resolve) => {
-      const req = indexedDB.deleteDatabase('map-history-cache');
-      req.onsuccess = req.onerror = req.onblocked = () => resolve();
-    });
   });
   await page.goto('/map?renderer=svg');
 }

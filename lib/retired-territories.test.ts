@@ -66,9 +66,9 @@ describe('RETIRED_TERRITORIES set', () => {
     }
   });
 
-  it('contains Road to Light Forest in both capitalisation variants', () => {
-    expect(RETIRED_TERRITORIES.has('Road to Light Forest')).toBe(true);
-    expect(RETIRED_TERRITORIES.has('Road To Light Forest')).toBe(true);
+  it('renders Road to Light Forest live in both capitalisation variants', () => {
+    expect(shouldRenderTerritory('Road to Light Forest', 'live')).toBe(true);
+    expect(shouldRenderTerritory('Road To Light Forest', 'live')).toBe(true);
   });
 
   // ── known-active territories must NOT be in the set ───────────────────────

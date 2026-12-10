@@ -9,6 +9,7 @@ interface ExclusionRect {
   clusterIndex: number;
 }
 
+// Check if a label bounding box overlaps with any rectangle belonging to another cluster
 const labelOverlapsRects = (
   labelX: number,
   labelY: number,
@@ -47,6 +48,7 @@ export function createLandLabelLayout(clusters: TerritoryCluster[], territories:
     const heightFactor = 1.2;
     const padding = 8;
 
+    // Helper function to get the center of a territory by name
     const getTerritoryCenter = (name: string): { x: number; y: number; width: number; height: number } | null => {
       const territory = territories[name];
       if (!territory?.location) return null;
@@ -64,12 +66,15 @@ export function createLandLabelLayout(clusters: TerritoryCluster[], territories:
       };
     };
 
+    // First pass: calculate font sizes and actual label dimensions
     const clustersWithFonts = clusters.map((cluster, index) => {
       const { boundingBox, labelPosition, labelMaxWidth, labelMaxHeight, guildPrefix, guildColor, unionPath, guildName, territoryNames } = cluster;
 
+      // Calculate font size to fit within the inscribed rectangle
       const boxWidth = boundingBox.maxX - boundingBox.minX;
       let fontSize = Math.max(12, Math.min(64, boxWidth / 4) / zoom);
 
+      // Constrain text to fit within the available label area
       if (guildPrefix && labelMaxWidth > 0 && labelMaxHeight > 0) {
         const chars = guildPrefix.length;
         const availableWidth = labelMaxWidth - padding * 2;
@@ -83,6 +88,7 @@ export function createLandLabelLayout(clusters: TerritoryCluster[], territories:
 
       fontSize = Math.max(8, fontSize);
 
+      // Calculate actual label dimensions based on computed font size
       const chars = guildPrefix?.length || 3;
       const actualLabelWidth = chars * fontSize * charWidthFactor + padding * 2;
       const actualLabelHeight = fontSize * heightFactor + padding * 2;
@@ -101,18 +107,22 @@ export function createLandLabelLayout(clusters: TerritoryCluster[], territories:
       };
     });
 
+    // Second pass: check for overlaps and adjust label positions
     return clustersWithFonts.map((cluster) => {
       const { index, guildName, guildColor, guildPrefix, unionPath, labelPosition, fontSize, actualLabelWidth, actualLabelHeight, territoryNames } = cluster;
 
       let finalLabelPosition = labelPosition;
 
+      // Check if the label overlaps with any other cluster's territory
       if (labelOverlapsRects(labelPosition[0], labelPosition[1], actualLabelWidth, actualLabelHeight, rects, index)) {
+        // Try to find a territory in this cluster where the label doesn't overlap
         let bestFallback: { x: number; y: number; dist: number } | null = null;
 
         for (const terrName of territoryNames) {
           const terrCenter = getTerritoryCenter(terrName);
           if (!terrCenter) continue;
 
+          // Check if this territory center would cause an overlap
           if (!labelOverlapsRects(terrCenter.x, terrCenter.y, actualLabelWidth, actualLabelHeight, rects, index)) {
             const dist = Math.sqrt(
               Math.pow(terrCenter.x - labelPosition[0], 2) +

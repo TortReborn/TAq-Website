@@ -44,24 +44,26 @@ export function headquartersIconWidth(width: number, height: number, zoom: numbe
   return Math.max(0, Math.min(Math.min(32, 20 + zoom * 8) / zoom, width - 2 / zoom, (height - 2 / zoom) * 16 / 13));
 }
 
-const RESOURCE_COLORS = {
-  emeralds: '#4CAF50', ore: '#B0BEC5', wood: '#8D6E63', crops: '#FFEB3B', fish: '#2196F3',
+export const RESOURCE_COLORS = {
+  emeralds: '#55ff55',
+  ore: '#ffffff',
+  wood: '#ffaa00',
+  fish: '#55ffff',
+  crops: '#ffff55',
 };
 
-export function territoryResources(data: TerritoryVerboseData | null | undefined) {
+export function territoryResourceColors(data: TerritoryVerboseData | null | undefined) {
   const resources = data?.resources;
   const colors: string[] = [];
-  if (!resources) return { colors, doubleProduction: false };
+  if (!resources) return colors;
 
   const production = (key: keyof typeof RESOURCE_COLORS) => parseInt(resources[key] || '0', 10);
   if (production('emeralds') > 9000) colors.push(RESOURCE_COLORS.emeralds);
-  let total = 0;
   for (const key of ['ore', 'wood', 'crops', 'fish'] as const) {
     const amount = production(key);
     if (amount > 0) colors.push(RESOURCE_COLORS[key]);
-    total += amount;
   }
-  return { colors, doubleProduction: total >= 7200 };
+  return colors;
 }
 
 export function territoryResourceSections(colors: readonly string[], x: number, y: number, w: number, h: number) {
@@ -93,6 +95,7 @@ export function territoryGuildColor(
   if (!guildName || guildName === 'Unclaimed') {
     return '#808080';
   }
+
 
   const candidates = [
     guildColors[guildPrefix],
@@ -149,6 +152,7 @@ export function formatHeldDuration(acquiredMs: number, now: number): { text: str
   } else {
     text = `${seconds}s`;
   }
+
   let color = "#b71c1c";
   if (days >= 5) color = "#43a047";
   else if (days >= 1) color = "#fbc02d";
@@ -157,15 +161,20 @@ export function formatHeldDuration(acquiredMs: number, now: number): { text: str
   return { text, color };
 }
 
+// Text stroke is min(0.25*f, strokeCap); width ≈ charW*f + stroke;
+// height ≈ f + 2*stroke. Both are monotonic in f, so the largest fitting f
+// has a closed form split at f = 4*strokeCap (where the stroke saturates).
 function maxFontForConstraints(
   maxW: number | null,
   maxH: number,
   strokeCap: number,
   charW: number,
 ): number {
+  // Regime A: f <= 4*strokeCap, stroke = 0.25*f
   let fA = maxH / 1.5;
   if (maxW !== null) fA = Math.min(fA, maxW / (charW + 0.25));
   fA = Math.min(fA, 4 * strokeCap);
+  // Regime B: f > 4*strokeCap, stroke = strokeCap
   let fB = maxH - 2 * strokeCap;
   if (maxW !== null) fB = Math.min(fB, (maxW - strokeCap) / charW);
   return Math.max(fA, fB > 4 * strokeCap ? fB : 0);
@@ -176,11 +185,15 @@ export function territoryLabelMetrics(width: number, height: number, prefix: str
   const margin = 12;
   const boxWidth = Math.abs(width) - margin * 2;
   const boxHeight = Math.abs(height) - margin * 2;
+
+
   const startFontSize = Math.max(12, maxFontSize / zoom);
   const prefixStrokeCap = Math.max(2, Math.min(8 / zoom, 8 / 0.45));
   let fontSize = startFontSize;
+  // Allow text and outline to use up to 98% of box width (1% gap), but keep height at 90%
   if (prefix) {
     const chars = prefix.length;
+    // widthFactor 1.2 accounts for bold, outline, and letter spacing
     const fit = maxFontForConstraints(boxWidth * 0.98, boxHeight * 0.9, prefixStrokeCap, chars * 1.2);
     fontSize = Math.min(startFontSize, Math.max(12, fit));
   }
@@ -209,17 +222,21 @@ export function heldLabelMetrics(
   const boxBottom = bottom - margin - boxHeight * 0.05;
   let timerY = centerY + fontSize + 8;
 
+  // Timer is only constrained by height and bottom position, not width —
+  // this prevents tiny timer text in wide territories.
   const heightCap = Math.min(maxAllowedHeight, 2 * (boxBottom - timerY));
   const fit = maxFontForConstraints(null, heightCap, timerStrokeCap, 0);
   let timerFontSize = Math.min(startTimerSize, Math.max(8, fit));
   let prefixFontSize = fontSize;
 
+  // Balance check: if there's a large disparity between prefix and timer sizes, balance them
   const sizeRatio = prefixFontSize / timerFontSize;
   if (sizeRatio > 2.5) {
     const baseSize = Math.max(prefixFontSize, timerFontSize);
     const balancedPrefixSize = baseSize * 0.7;
     const balancedTimerSize = baseSize * 0.3;
 
+    // Only apply if the balanced sizes still fit within constraints
     const newPrefixStroke = Math.min(balancedPrefixSize * 0.25, prefixStrokeCap);
     if (prefix) {
       const chars = prefix.length;
@@ -236,6 +253,7 @@ export function heldLabelMetrics(
 
   timerFontSize = Math.min(timerFontSize, prefixFontSize * 0.8);
 
+  // If timer would extend past bottom, move it up
   const estTimerStroke = Math.min(timerFontSize * 0.25, timerStrokeCap);
   const estTimerHeight = timerFontSize + estTimerStroke * 2;
   if (timerY + estTimerHeight / 2 > boxBottom) {

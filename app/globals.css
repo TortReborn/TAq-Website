@@ -1776,6 +1776,79 @@ body > .site-bg-fixed ~ footer {
 .map-rating[data-tier="High"] { color: var(--map-rating-high); }
 .map-rating[data-tier="Very High"] { color: var(--map-rating-very-high); }
 
+.map-sidebar-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.map-sidebar-tab {
+  padding: 0.3rem 0.45rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.map-sidebar-tab[aria-selected="true"], .map-sidebar-tab:hover {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.map-snipes-filter {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  color: var(--text-primary);
+  font-size: 0.8rem;
+}
+
+.map-snipes-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-snipe {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-snipe:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-color);
+}
+
+.map-snipe-details {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 0.5rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.map-snipes-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
 .map-territory-search {
   position: absolute;
   top: 1rem;

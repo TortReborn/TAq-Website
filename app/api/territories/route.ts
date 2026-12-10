@@ -27,6 +27,7 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Read the payload and its validator from the same row version.
     const row = await simpleDatabaseCache.getTerritories(clientIP);
     if (row?.data) {
       const etag = territoryETag(row.created_at);

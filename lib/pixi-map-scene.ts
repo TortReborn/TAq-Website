@@ -5,7 +5,7 @@ import { PixiLandLayer } from '@/lib/pixi-land-layer';
 import {
   formatHeldDuration, heldLabelMetrics, outlineBucket, OUTLINE_STYLES,
   RESOURCE_SHADE_ALPHA, TERRITORY_SHADE_ALPHA, TERRITORY_STROKE_INSET, TERRITORY_STROKE_WIDTH,
-  territoryGuildColor, territoryLabelMetrics, territoryResources, territoryResourceSections,
+  territoryGuildColor, territoryLabelMetrics, territoryResourceColors, territoryResourceSections,
   headquartersIconWidth, productionIcons, productionIconLayout, TERRITORY_HIGHLIGHTS, HQ_ICON, type MapIcon,
 } from '@/lib/territory-visuals';
 
@@ -304,7 +304,7 @@ export class PixiMapScene {
     if (geometryChanged || previous?.resourceData !== layers.resourceData) {
       this.resources.clear();
       for (const label of this.territoryLabels) {
-        const { colors } = territoryResources(layers.resourceData?.[label.entry.name]);
+        const colors = territoryResourceColors(layers.resourceData?.[label.entry.name]);
         for (const { color, x, y, width, height } of territoryResourceSections(colors, label.insetLeft, label.insetTop, label.width, label.height)) {
           this.resources.rect(x, y, width, height).fill({ color, alpha: RESOURCE_SHADE_ALPHA });
         }

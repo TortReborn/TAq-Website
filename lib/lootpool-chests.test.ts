@@ -49,12 +49,44 @@ describe('buildLootChests', () => {
     { type: 'DUNGEON', name: 'Ignored', rewards: [] },
   ];
 
-  it('orders camp rewards shiny first, then by tier, and drops duplicates', () => {
+  it('orders camp rewards shiny first, then by tier, without stacking shiny variants', () => {
     const { lootruns } = buildLootChests(pools, { Fatal: 'Raids Won' });
     expect(lootruns).toHaveLength(1);
     expect(lootruns[0].items.map((item) => item.name)).toEqual(['Fatal', 'Olympic', 'Some Unique', 'Emerald Block']);
-    expect(lootruns[0].items[0]).toMatchObject({ shiny: true, shinyTracker: 'Raids Won', tier: 'mythic' });
+    expect(lootruns[0].items[0]).toMatchObject({ shiny: true, shinyTracker: 'Raids Won', tier: 'mythic', amount: 1 });
     expect(lootruns[0].items[3]).toMatchObject({ tier: null, amount: 28, type: 'currency' });
+  });
+
+  it('preserves explicit amounts and combines repeat slots', () => {
+    const { lootruns: [camp] } = buildLootChests([{
+      type: 'CAMP',
+      name: 'The Corkus Traversal',
+      rewards: [
+        { name: 'Corkian Simulator', amount: 2 },
+        { name: 'Pink Ward', type: 'WARD' },
+        { name: 'Pink Ward', type: 'WARD' },
+        { name: 'Grandmother', tier: 'MYTHIC' },
+      ],
+    }]);
+
+    expect(camp.items.map(({ name, amount }) => [name, amount])).toEqual([
+      ['Grandmother', 1], ['Corkian Simulator', 2], ['Pink Ward', 2],
+    ]);
+  });
+
+  it('keeps the two Canyon camps distinct and in Wynncraft order', () => {
+    const { lootruns } = buildLootChests([
+      { type: 'CAMP', name: 'Unknown camp' },
+      { type: 'CAMP', name: 'The Corkus Traversal' },
+      { type: 'CAMP', name: 'Canyon of the Lost Excursion (North)' },
+      { type: 'CAMP', name: 'Canyon of the Lost Excursion (South)' },
+    ]);
+    expect(lootruns.map(({ name }) => name)).toEqual([
+      'Canyon of the Lost Excursion (South)',
+      'Canyon of the Lost Excursion (North)',
+      'The Corkus Traversal',
+      'Unknown camp',
+    ]);
   });
 
   it('keeps raids in the guild order', () => {

@@ -22,7 +22,8 @@ export async function GET(request: NextRequest) {
 
     if (guildUUIDs.size > 0) {
       await pool.query(
-        `DELETE FROM kick_list k WHERE NOT EXISTS (
+        `DELETE FROM kick_list k WHERE EXISTS (SELECT 1 FROM guild_roster)
+         AND NOT EXISTS (
            SELECT 1 FROM guild_roster r WHERE replace(r.uuid::text,'-','')=replace(k.uuid,'-',''))`
       );
     }

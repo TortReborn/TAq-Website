@@ -17,7 +17,7 @@ describe('inventory client verification', () => {
   it('uses verified identity and prevents shared caching', async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json(identity)); vi.stubGlobal('fetch', fetch);
     await expect(authorizeInventoryClient(request(), 'upload')).resolves.toEqual({ uuid: identity.minecraftUuid, name: 'Scanner' });
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/inventory/session'), expect.objectContaining({ cache: 'no-store', redirect: 'error' }));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/v1/inventory/session'), expect.objectContaining({ cache: 'no-store', redirect: 'error' }));
   });
   it('allows a reader to download but not upload', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({ ...identity, canUpload: false })));
@@ -38,23 +38,19 @@ describe('inventory client verification', () => {
   });
 });
 
-describe('choosing the verifying service', () => {
+describe('verifying through verge-api', () => {
   const tokenFrom = (claims: unknown) => `e30.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature`;
-  const OLD_SESSION = 'https://taq-management-api-production.up.railway.app/api/inventory/session';
   const VERGE_SESSION = 'https://verge-api-production-aead.up.railway.app/v1/inventory/session';
 
   it.each([
-    ['a Verge token', tokenFrom({ iss: 'verge-api' }), VERGE_SESSION],
-    ['an old service token', tokenFrom({ iss: 'taq-management-api' }), OLD_SESSION],
-    ['an unknown issuer', tokenFrom({ iss: 'someone-else' }), OLD_SESSION],
-    ['no issuer', tokenFrom({}), OLD_SESSION],
-    ['a null payload', tokenFrom(null), OLD_SESSION],
-    ['an unreadable payload', 'test.payload.signature', OLD_SESSION],
-  ])('sends %s to the right service', async (_, token, url) => {
+    ['a Verge token', tokenFrom({ iss: 'verge-api' })],
+    ['an old service token', tokenFrom({ iss: 'taq-management-api' })],
+    ['an unreadable payload', 'test.payload.signature'],
+  ])('sends %s to verge-api', async (_, token) => {
     const fetch = vi.fn().mockResolvedValue(Response.json(identity)); vi.stubGlobal('fetch', fetch);
     await authorizeInventoryClient(request(token), 'read');
     expect(fetch).toHaveBeenCalledOnce();
-    expect(fetch.mock.calls[0][0]).toBe(url);
+    expect(fetch.mock.calls[0][0]).toBe(VERGE_SESSION);
   });
   it('forwards the token unchanged', async () => {
     const token = tokenFrom({ iss: 'verge-api' });

@@ -5,6 +5,7 @@ const baseURL = externalBaseURL ?? 'http://localhost:3000';
 
 export default defineConfig({
   testDir: './e2e',
+  // Serial: tests share one dev server and a rate-limited API (120 req/min).
   workers: 1,
   fullyParallel: false,
   timeout: 90_000,

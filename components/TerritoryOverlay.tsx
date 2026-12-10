@@ -6,7 +6,7 @@ import { TerritoryVerboseData } from "@/lib/connection-calculator";
 import {
   TERRITORY_STROKE_WIDTH as STROKE_WIDTH, TERRITORY_STROKE_INSET as STROKE_INSET,
   TERRITORY_LABEL_FONT, OUTLINE_STYLES, outlineBucket, formatHeldDuration, territoryGuildColor,
-  territoryLabelMetrics, heldLabelMetrics, territoryResources, territoryResourceSections, RESOURCE_SHADE_ALPHA,
+  territoryLabelMetrics, heldLabelMetrics, territoryResourceColors, territoryResourceSections, RESOURCE_SHADE_ALPHA,
   headquartersIconWidth, productionIcons, productionIconLayout, HQ_ICON, MAP_ICON_DIRECTORY, TERRITORY_HIGHLIGHTS,
 } from "@/lib/territory-visuals";
 
@@ -112,7 +112,7 @@ function TerritoryOverlay({
     [territory.guild, guildColors, fallbackColor],
   );
 
-  const { colors: resourceColors } = useMemo(() => territoryResources(verboseData), [verboseData]);
+  const resourceColors = useMemo(() => territoryResourceColors(verboseData), [verboseData]);
 
   const startX = territory.location.start[0];
   const startY = territory.location.start[1];
@@ -203,7 +203,6 @@ function TerritoryOverlay({
         onMouseEnter={() => onMouseEnter?.(name, territory)}
         onMouseLeave={onMouseLeave}
       />
-      {/* Time-based dashed outline */}
       {timeOutline && (
         <polygon
           points={points}
@@ -223,7 +222,6 @@ function TerritoryOverlay({
           )}
         </polygon>
       )}
-      {/* Resource fill sections */}
       {resourceFillData.map((section, index) => (
         <rect
           key={`resource-${index}`}
@@ -271,7 +269,6 @@ function TerritoryOverlay({
           >
             {territory.guild.prefix}
           </text>
-          {/* Held duration below prefix if zoom >= 0.3 (strictly, so 0.3 and above only) */}
           {needTimer && timerText && (() => {
             const { timerY, timerFontSize, estTimerStroke } = heldLabelMetrics(
               labelMetrics, territory.guild.prefix, timerText, zoom, (topLeft[1] + bottomRight[1]) / 2, bottomRight[1],

@@ -66,7 +66,7 @@ describe('LE balance verification boundary', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ success: true, balance: 128 });
     expect(response.headers.get('cache-control')).toBe('private, no-store');
-    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/api/le-balance/session'), expect.objectContaining({ cache: 'no-store', redirect: 'error' }));
+    expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/v1/le-balance/session'), expect.objectContaining({ cache: 'no-store', redirect: 'error' }));
   });
   it('records the verified account rather than a submitted identity claim', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(identity)));

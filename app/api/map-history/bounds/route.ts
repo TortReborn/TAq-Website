@@ -8,14 +8,7 @@ import { RECONSTRUCTION_START } from '@/lib/reconstruction';
 
 export const dynamic = 'force-dynamic';
 
-// gaps + initialOwners are the expensive part of this route (a whole-table
-// gap scan plus ~750 lateral probes, seconds on a cold instance) and they
-// change at most when a new recording gap appears. They're cached in the
-// cache_entries table so only one request per TTL pays the computation —
-// every other request (including every cold lambda) does a single-row read.
-// earliest/latest stay fresh: MIN/MAX on an indexed column is cheap.
-// v2: gaps exclude known war-outage windows (lib/war-outages.ts)
-// v3: gap boundaries are precise exchange timestamps, not day-granular
+// The range stays fresh while the gap scan and initial owners use a longer cache.
 const META_KEY = 'map-history-bounds-meta-v3';
 const META_TTL_MS = 6 * 60 * 60 * 1000;
 

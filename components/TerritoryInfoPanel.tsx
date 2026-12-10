@@ -293,6 +293,7 @@ export default function TerritoryInfoPanel({
 
   const estimatedTreasury = !history && Number.isFinite(Date.parse(selectedTerritory?.territory.acquired ?? ''));
 
+  // Live defense rating from the API (live mode only; absent in history snapshots)
   const liveDefenseInfo = useMemo(
     () => getRatingDisplay(selectedTerritory?.territory.defences),
     [selectedTerritory?.territory.defences]
@@ -336,7 +337,6 @@ export default function TerritoryInfoPanel({
       onTouchMove={(e) => e.stopPropagation()}
       onTouchEnd={(e) => e.stopPropagation()}
     >
-      {/* Close button */}
       <button
         onClick={onClose}
         aria-label="Close territory inspection"
@@ -362,7 +362,6 @@ export default function TerritoryInfoPanel({
         ×
       </button>
 
-      {/* Territory Name */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -392,7 +391,6 @@ export default function TerritoryInfoPanel({
         )}
       </div>
 
-      {/* Guild Name */}
       <div style={{
         fontWeight: 'bold',
         fontSize: '1rem',
@@ -405,7 +403,6 @@ export default function TerritoryInfoPanel({
 
       <TerritoryProduction territory={territory} verboseData={verboseData?.[name]} history={history} />
 
-      {/* Time Held */}
       {!history && territory.acquired && timeHeld > 0 && (
         <div style={{
           fontSize: '0.875rem',
@@ -435,13 +432,11 @@ export default function TerritoryInfoPanel({
         </div>
       )}
 
-      {/* Divider */}
       <div style={{
         borderTop: '1px solid var(--border-color)',
         margin: '0.75rem 0',
       }} />
 
-      {/* Tower Section */}
       <div style={{
         fontWeight: 'bold',
         fontSize: '1rem',
@@ -452,7 +447,6 @@ export default function TerritoryInfoPanel({
         Tower
       </div>
 
-      {/* HQ Checkbox */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -476,7 +470,6 @@ export default function TerritoryInfoPanel({
         </label>
       </div>
 
-      {/* Base Stats Column Header */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -497,7 +490,6 @@ export default function TerritoryInfoPanel({
         </div>
       </div>
 
-      {/* Tower Stats */}
       <StatRow
         label="Damage"
         level={damageLevel}
@@ -552,7 +544,6 @@ export default function TerritoryInfoPanel({
         displayValue={getVolleyDisplay(volleyLevel)}
       />
 
-      {/* Connections with +/- controls */}
       <div style={{
         display: 'flex',
         alignItems: 'center',
@@ -624,7 +615,6 @@ export default function TerritoryInfoPanel({
         </div>
       </div>
 
-      {/* Externals with +/- controls - only shown when HQ is checked */}
       {isHQ && (
         <div style={{
           display: 'flex',
@@ -698,13 +688,11 @@ export default function TerritoryInfoPanel({
         </div>
       )}
 
-      {/* Divider */}
       <div style={{
         borderTop: '1px solid var(--border-color)',
         margin: '0.75rem 0',
       }} />
 
-      {/* Calculated Stats */}
       <div style={{
         fontSize: '0.875rem',
         marginBottom: '0.5rem',
