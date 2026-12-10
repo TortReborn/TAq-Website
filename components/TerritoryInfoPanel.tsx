@@ -426,7 +426,7 @@ export default function TerritoryInfoPanel({
           marginBottom: '1rem'
         }}>
           <span style={{ color: 'var(--text-secondary)' }}>Defense:</span>{' '}
-          <strong className="map-defense-rating" data-tier={liveDefenseInfo.tier}>
+          <strong className="map-rating" data-tier={liveDefenseInfo.tier}>
             {liveDefenseInfo.tier}
           </strong>
         </div>
@@ -737,7 +737,7 @@ export default function TerritoryInfoPanel({
         fontSize: '0.875rem',
       }}>
         <span style={{ color: 'var(--text-secondary)' }}>Defense:</span>{' '}
-        <strong className="map-defense-rating" data-tier={defenseTier.tier}>
+        <strong className="map-rating" data-tier={defenseTier.tier}>
           {defenseTier.tier}
         </strong>
       </div>

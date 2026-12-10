@@ -38,8 +38,6 @@ export const RETIRED_TERRITORIES = new Set<string>([
   "Light Forest West Lower",
   "Light Forest West Mid",
   "Light Forest West Upper",
-  "Road to Light Forest",
-  "Road To Light Forest",
   "Pre-Light Forest Transition",
 
   // ── Old Camps (removed) ──────────────────────────────────────────────────────
