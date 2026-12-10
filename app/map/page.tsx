@@ -33,7 +33,8 @@ import { buildInitialOwnerMap, buildSnapshotAt, expandSnapshot } from "@/lib/his
 import { HISTORY_CELL_MS, historyCellStart, useMapHistoryData } from "@/hooks/useMapHistoryData";
 import { shouldRenderTerritory } from "@/lib/retired-territories";
 import { isReconstructed, reconstructAt, RECONSTRUCTION_END } from "@/lib/reconstruction";
-import { ROL_UPDATE_CUTOFF_MS } from "@/lib/territory-abbreviations";
+import { canonicalTerrName, ROL_UPDATE_CUTOFF_MS } from "@/lib/territory-abbreviations";
+import type { RecentSnipe } from "@/lib/recent-snipes";
 import { mapLog, mapError, mapTime, timedFetch } from "@/lib/map-logger";
 import { fetchVerboseData } from "@/lib/verbose-data-client";
 import { computeLandViewClusters } from "@/lib/territoryComputation";
@@ -393,6 +394,8 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
   const seasons = useSeasons(viewMode === 'history');
   const [historyTimestamp, setHistoryTimestamp] = useState<Date | null>(null);
+  const [snipeJump, setSnipeJump] = useState<RecentSnipe | null>(null);
+  const [latestKnownCapture, setLatestKnownCapture] = useState(0);
   const historyTimestampRef = useRef<Date | null>(null);
   const linkedHistoryDate = useRef<Date | null>(null);
   const useSavedHistoryDate = useRef(true);
@@ -441,10 +444,13 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(10);
   const {
-    range: historyRange, metadata: historyMetadata, snapshot: initialSnapshot, cells: historyCells,
+    range: loadedRange, metadata: historyMetadata, snapshot: initialSnapshot, cells: historyCells,
     archiveProgress, loadRange, loadMetadata, preloadSnapshot, loadCell, hasCell,
     ensureExchangeData, reset: resetHistoryData,
   } = useMapHistoryData();
+  const historyRange = useMemo(() => loadedRange && latestKnownCapture > Date.parse(loadedRange.latest)
+    ? { ...loadedRange, latest: new Date(latestKnownCapture).toISOString() }
+    : loadedRange, [loadedRange, latestKnownCapture]);
   const historyBounds = useMemo(
     () => historyRange ? { ...historyRange, ...historyMetadata } : null,
     [historyRange, historyMetadata],
@@ -793,6 +799,22 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     setIsPlaying(false);
     handleTimeChange(date);
   }, [handleTimeChange]);
+
+  const handleSnipeJump = useCallback((snipe: RecentSnipe) => {
+    const time = Date.parse(snipe.capturedAt);
+    if (!Number.isFinite(time)) return;
+    const date = new Date(time);
+    setLatestKnownCapture(latest => Math.max(latest, time));
+    setSnipeJump(snipe);
+    setViewMode('history');
+    setIsPlaying(false);
+    setConflictBounds(null);
+    setIsConflictFocused(false);
+    setHistoryTimestamp(date);
+    historyTimestampRef.current = date;
+    preloadHistory();
+    preloadSnapshot(date);
+  }, [preloadHistory, preloadSnapshot]);
 
   const handleConflictJump = useCallback((start: Date, end: Date) => {
     setViewMode('history');
@@ -1298,6 +1320,18 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
     }, zoom);
   }, [territoryEntries, landView, clampScale, startAnimatedTransform]);
 
+  useEffect(() => {
+    if (!snipeJump) return;
+    if (historyTimestamp?.getTime() !== Date.parse(snipeJump.capturedAt)) {
+      setSnipeJump(null);
+      return;
+    }
+    const name = canonicalTerrName(snipeJump.territory);
+    if (!containerSize?.width || historyTerritories?.[name]?.guild.name !== snipeJump.attacker) return;
+    searchToTerritory(name);
+    setSnipeJump(null);
+  }, [snipeJump, historyTimestamp, historyTerritories, containerSize, searchToTerritory]);
+
   const handleTerritoryHover = useCallback((name: string) => {
     setHoveredTerritoryName(name);
   }, []);
@@ -1744,7 +1778,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
             history={viewMode === 'history'}
           />
           
-          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} guildColors={effectiveGuildColors} showLandView={landView} />
+          <GuildTerritoryCount territories={displayTerritories} onGuildClick={handleGuildZoom} onSnipeClick={handleSnipeJump} guildColors={effectiveGuildColors} showLandView={landView} />
 
           <div style={{
             position: 'absolute',
