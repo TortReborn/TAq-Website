@@ -50,19 +50,10 @@
 }
 
 .shinyTracker {
-  margin-top: 0.1rem;
+  margin-top: 0.1rem !important;
   text-align: center;
   color: #ffd84a;
   font-size: 0.82rem;
-}
-
-.shinyTracker p {
-  margin: 0;
-}
-
-.shinyTrackerNote {
-  margin-top: 0.1rem !important;
-  color: #aaaaaa;
 }
 
 .block {

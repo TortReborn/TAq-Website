@@ -12,7 +12,6 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { shinyTrackerDescription } from '@/lib/shiny-trackers';
 import { createPortal } from 'react-dom';
 import type { AspectTooltip, LootTooltip as LootTooltipData } from '@/lib/lootpool-weekly';
 import { formatEmeralds, type MarketPrice } from '@/lib/wynnventory-prices';
@@ -206,14 +205,7 @@ function FloatingTooltip({ open, tier, onTier, onBlurOut }: {
         {open.shiny && <span className={styles.shinyMark}>Shiny </span>}
         {tooltip.name}
       </p>
-      {open.shiny?.tracker && (
-        <div className={styles.shinyTracker}>
-          <p>Tracks {open.shiny.tracker}</p>
-          {shinyTrackerDescription(open.shiny.tracker) && (
-            <p className={styles.shinyTrackerNote}>{shinyTrackerDescription(open.shiny.tracker)}</p>
-          )}
-        </div>
-      )}
+      {open.shiny?.tracker && <p className={styles.shinyTracker}>{open.shiny.tracker}</p>}
       {tooltip.kind === 'aspect'
         ? <AspectBody tooltip={tooltip} tier={tier} onTier={onTier} />
         : tooltip.blocks.map((block, index) => <WynnText key={index} lines={block} className={styles.block} />)}
