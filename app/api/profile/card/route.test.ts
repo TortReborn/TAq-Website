@@ -1,11 +1,13 @@
 import { NextRequest } from 'next/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { requireGuildSession } = vi.hoisted(() => ({
+const { requireGuildSession, consumeSharedRateLimit } = vi.hoisted(() => ({
   requireGuildSession: vi.fn(),
+  consumeSharedRateLimit: vi.fn(),
 }));
 
 vi.mock('@/lib/exec-auth', () => ({ requireGuildSession }));
+vi.mock('@/lib/shared-rate-limit', () => ({ consumeSharedRateLimit }));
 
 import { GET } from './route';
 
@@ -21,6 +23,10 @@ const session = {
 };
 
 describe('profile card proxy', () => {
+  beforeEach(() => {
+    consumeSharedRateLimit.mockResolvedValue({ allowed: true, count: 1, limit: 10, resetTime: Date.now() + 60_000 });
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -93,6 +99,19 @@ describe('profile card proxy', () => {
 
     expect(response.status).toBe(503);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits each member to a few cards a minute, before calling Tort-API', async () => {
+    requireGuildSession.mockResolvedValue(session);
+    consumeSharedRateLimit.mockResolvedValue({ allowed: false, count: 11, limit: 10, resetTime: Date.now() + 30_000 });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await GET(new NextRequest('http://localhost/api/profile/card'));
+
+    expect(response.status).toBe(429);
+    expect(consumeSharedRateLimit).toHaveBeenCalledWith('profile-card', 'discord:1', 10);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('caps the requested period', async () => {

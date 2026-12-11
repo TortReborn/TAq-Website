@@ -1,14 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireGuildSession } from '@/lib/exec-auth';
+import { createRateLimitResponse } from '@/lib/rate-limit';
+import { consumeSharedRateLimit } from '@/lib/shared-rate-limit';
 
 export const dynamic = 'force-dynamic';
 
 const WAKE_RETRY_DELAY_MS = 1000;
+// Tort-API has two render slots shared by everyone; this keeps one member
+// from filling its queue.
+const CARDS_PER_MINUTE = 10;
 
 export async function GET(request: NextRequest) {
   const session = await requireGuildSession(request);
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const limit = await consumeSharedRateLimit('profile-card', `discord:${session.discord_id}`, CARDS_PER_MINUTE);
+  if (!limit.allowed) {
+    return createRateLimitResponse(limit.resetTime, CARDS_PER_MINUTE);
   }
 
   const serviceUrl = process.env.TORT_API_URL?.replace(/\/$/, '');
