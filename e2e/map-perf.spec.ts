@@ -92,6 +92,7 @@ test.describe('map page — performance budgets', () => {
       return route.fulfill({ json: { snipes: [
         { territory: 'Detlas', attacker: 'Recorded Guild', defender: 'Previous Guild', attackerPrefix: 'TAq', defenderPrefix: 'ESI', capturedAt, connectionsHeld: 5, connectionsTotal: 5 },
         { territory: 'Selchar', attacker: 'Other Guild', defender: 'Previous Guild', capturedAt: '2026-11-17T23:00:00.000Z', connectionsHeld: 2, connectionsTotal: 4 },
+        { territory: 'Toxic Drip', attacker: 'Other Guild', defender: 'Previous Guild', capturedAt, connectionsHeld: 3, connectionsTotal: 3 },
       ] } });
     });
     await page.goto('/map?renderer=svg');
@@ -107,9 +108,12 @@ test.describe('map page — performance budgets', () => {
     await expect(drysnipe.getByText('Attacker: TAq', { exact: true })).toBeVisible();
     await expect(drysnipe.getByText('Defender: ESI', { exact: true })).toBeVisible();
     const otherSnipe = snipes.getByRole('button', { name: /Selchar.*2\/4 conns/ });
+    const ignoredSnipe = snipes.getByRole('button', { name: /Toxic Drip/ });
     await expect(otherSnipe).toBeVisible();
+    await expect(ignoredSnipe).toHaveCount(0);
     await snipes.getByRole('checkbox', { name: 'Drysnipe only' }).check();
     await expect(otherSnipe).toHaveCount(0);
+    await expect(ignoredSnipe).toHaveCount(0);
     await drysnipe.click();
 
     await expect(page.getByTestId('history-controls-panel')).toBeVisible();

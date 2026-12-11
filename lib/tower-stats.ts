@@ -1,7 +1,7 @@
 // Tower stats by level (0-11) - actual values at each level
 export const TOWER_STATS = {
   // Health values per level
-  health: [300000, 450000, 600000, 750000, 960000, 1200000, 1500000, 1800000, 2160000, 2280000, 2580000, 2820000],
+  health: [300000, 450000, 600000, 750000, 960000, 1200000, 1500000, 1860000, 2220000, 2580000, 2940000, 3300000],
   // Defense percentages per level
   defense: [0.10, 0.40, 0.55, 0.625, 0.70, 0.75, 0.79, 0.82, 0.84, 0.86, 0.88, 0.90],
   // Damage min values per level

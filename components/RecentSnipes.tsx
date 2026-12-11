@@ -43,7 +43,7 @@ export default function RecentSnipes({ onJump }: { onJump: (snipe: RecentSnipe) 
   );
   if (!snipes) return <p className="map-snipes-status" role="status">Loading recent snipes…</p>;
 
-  const visible = dryOnly ? snipes.filter(isDrysnipe) : snipes;
+  const visible = snipes.filter(snipe => snipe.territory !== 'Toxic Drip' && (!dryOnly || isDrysnipe(snipe)));
   return (
     <>
       <label className="map-snipes-filter">
