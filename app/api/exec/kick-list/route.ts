@@ -15,19 +15,16 @@ export async function GET(request: NextRequest) {
   try {
     const pool = getPool();
 
-    // Fetch guild member UUIDs and auto-remove kicked players from the kick list
     const guildDataResult = await pool.query(
-      `SELECT data->'members' as members FROM cache_entries WHERE cache_key = 'guildData'`
+      `SELECT uuid::text FROM guild_roster`
     );
-    const guildMembers: { uuid: string }[] = guildDataResult.rows[0]?.members ?? [];
-    const guildUUIDs = new Set(guildMembers.map(m => m.uuid));
+    const guildUUIDs = new Set(guildDataResult.rows.map(row => row.uuid as string));
 
-    // Only auto-remove if we have a reasonably complete member list (120+)
-    // to prevent mass-deletion when cached data is stale/incomplete
-    if (guildUUIDs.size >= 120) {
+    if (guildUUIDs.size > 0) {
       await pool.query(
-        `DELETE FROM kick_list WHERE uuid != ALL($1::varchar[])`,
-        [Array.from(guildUUIDs)]
+        `DELETE FROM kick_list k WHERE EXISTS (SELECT 1 FROM guild_roster)
+         AND NOT EXISTS (
+           SELECT 1 FROM guild_roster r WHERE replace(r.uuid::text,'-','')=replace(k.uuid,'-',''))`
       );
     }
 
@@ -65,7 +62,7 @@ export async function GET(request: NextRequest) {
       lastUpdatedBy: lastRow?.added_by || null,
       memberCount,
       pendingJoins,
-    });
+    }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     console.error('Kick list fetch error:', error);
     return NextResponse.json(

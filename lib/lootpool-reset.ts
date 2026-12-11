@@ -28,3 +28,11 @@ export function formatCountdown(target: Date, now: Date = new Date()): string {
   if (hours > 0) return `${hours}h ${minutes}m`;
   return `${minutes}m`;
 }
+
+export const GAMBIT_RESET_HOUR_UTC = 17;
+
+export function nextDailyReset(hour: number, now: Date = new Date()): Date {
+  const target = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, 0, 0, 0));
+  if (target.getTime() <= now.getTime()) target.setUTCDate(target.getUTCDate() + 1);
+  return target;
+}

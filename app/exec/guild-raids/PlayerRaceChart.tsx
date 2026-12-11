@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Muxer, ArrayBufferTarget } from 'webm-muxer';
 import { useExecGraidRaceData } from '@/hooks/useExecGraidLogs';
 import type { GraidRaceRaid, GraidRaceFilters } from '@/hooks/useExecGraidLogs';
 import { RAID_TYPE_COLORS, getRaidShort } from '@/lib/graid-log-constants';
@@ -286,8 +285,11 @@ export default function PlayerRaceChart({ dateFrom: parentDateFrom, dateTo: pare
   };
 
   const handleDownload = async () => {
-    if (frames.length === 0 || !canvasRef.current) return;
+    const canvas = canvasRef.current;
+    if (frames.length === 0 || !canvas || recordingRef.current) return;
 
+    recordingRef.current = true;
+    setRecording(true);
     setDownloadStatus('Loading avatars…');
     try {
       const playersToLoad = trackedPlayers.map(k => ({
@@ -299,18 +301,22 @@ export default function PlayerRaceChart({ dateFrom: parentDateFrom, dateTo: pare
       console.error('avatar preload failed', e);
     }
 
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    setRecording(true);
-    recordingRef.current = true;
-
     try {
-      // Prefer the WebCodecs path — fast, deterministic, no real-time wait.
-      if (typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined') {
-        await encodeWithWebCodecs(canvas);
+      const preset = QUALITY_PRESETS[quality];
+      const config: VideoEncoderConfig = {
+        codec: 'vp09.00.10.08',
+        width: Math.round(CANVAS_W * preset.scale),
+        height: Math.round(CANVAS_H * preset.scale),
+        bitrate: preset.bitrate,
+        framerate: preset.fps,
+      };
+      const support = typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined'
+        ? await VideoEncoder.isConfigSupported(config).catch(() => null)
+        : null;
+
+      if (support?.supported) {
+        await encodeWithWebCodecs(canvas, config, preset.fps);
       } else {
-        // Fallback for browsers without WebCodecs (older Safari, etc.).
         await encodeWithMediaRecorder(canvas);
       }
     } catch (err) {
@@ -323,100 +329,82 @@ export default function PlayerRaceChart({ dateFrom: parentDateFrom, dateTo: pare
     }
   };
 
-  // --- WebCodecs encode path ---
-  // Encodes the race directly with `VideoEncoder` and muxes into a .webm with
-  // `webm-muxer`. Decoupled from wall time, so the save completes as fast as
-  // the browser can encode VP9 frames (typically 1–3 s for a few hundred days).
-  const encodeWithWebCodecs = async (canvas: HTMLCanvasElement) => {
-    const preset = QUALITY_PRESETS[quality];
-    const FPS = preset.fps;
-    const outW = Math.round(CANVAS_W * preset.scale);
-    const outH = Math.round(CANVAS_H * preset.scale);
-
-    // Resize the offscreen canvas to the target output resolution. drawRaceFrame
-    // applies a matching transform so existing layout math still works.
-    canvas.width = outW;
-    canvas.height = outH;
-
+  const encodeWithWebCodecs = async (
+    canvas: HTMLCanvasElement,
+    config: VideoEncoderConfig,
+    fps: number,
+  ) => {
+    const { Muxer, ArrayBufferTarget } = await import('webm-muxer');
+    canvas.width = config.width;
+    canvas.height = config.height;
     setDownloadStatus('Encoding 0%');
 
-    // Match the on-screen preview duration: frames.length days at `speed` days/sec.
     const playbackSeconds = frames.length / Math.max(1, speed);
-    const tailSeconds = 0.6; // hold the last frame for 0.6s of video time
-    const totalFrames = Math.max(1, Math.ceil((playbackSeconds + tailSeconds) * FPS));
-
+    const totalFrames = Math.max(1, Math.ceil((playbackSeconds + 0.6) * fps));
     const muxer = new Muxer({
       target: new ArrayBufferTarget(),
-      video: { codec: 'V_VP9', width: outW, height: outH, frameRate: FPS },
+      video: { codec: 'V_VP9', width: config.width, height: config.height, frameRate: fps },
     });
 
     let encoderError: unknown = null;
+    let resume: (() => void) | undefined;
     const encoder = new VideoEncoder({
       output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
-      error: (e) => {
-        encoderError = e;
-        console.error('VideoEncoder error', e);
+      error: error => {
+        encoderError = error;
+        resume?.();
       },
     });
+    encoder.ondequeue = () => resume?.();
 
-    encoder.configure({
-      codec: 'vp09.00.10.08', // VP9 profile 0
-      width: outW,
-      height: outH,
-      bitrate: preset.bitrate,
-      framerate: FPS,
-    });
+    try {
+      encoder.configure(config);
+      const session = createDrawSession(canvas, frames, trackedPlayers, finalPlayerOrder, avatarsRef.current);
+      let sliceStarted = performance.now();
+      let progressUpdated = sliceStarted;
 
-    const session = createDrawSession(
-      canvas,
-      frames,
-      trackedPlayers,
-      finalPlayerOrder,
-      avatarsRef.current
-    );
+      for (let frame = 0; frame < totalFrames; frame++) {
+        while (encoder.encodeQueueSize >= 8 && !encoderError) {
+          await new Promise<void>(resolve => { resume = resolve; });
+          resume = undefined;
+          sliceStarted = performance.now();
+        }
+        if (encoderError) throw encoderError;
 
-    const dt = 1 / FPS;
-    for (let f = 0; f < totalFrames; f++) {
+        const seconds = Math.min(playbackSeconds, frame / fps);
+        const dayProgress = seconds * speed;
+        const idx = Math.min(Math.floor(dayProgress), frames.length - 1);
+        const t = idx >= frames.length - 1 ? 0 : dayProgress - idx;
+        session.draw(idx, t, 1 / fps);
+
+        const videoFrame = new VideoFrame(canvas, { timestamp: Math.round(frame * 1_000_000 / fps) });
+        try {
+          encoder.encode(videoFrame, { keyFrame: frame % fps === 0 });
+        } finally {
+          videoFrame.close();
+        }
+
+        const now = performance.now();
+        if (now - progressUpdated >= 100) {
+          setDownloadStatus(`Encoding ${Math.round(frame / totalFrames * 100)}%`);
+          progressUpdated = now;
+        }
+        if (now - sliceStarted >= 12) {
+          await new Promise<void>(resolve => setTimeout(resolve, 0));
+          sliceStarted = performance.now();
+        }
+      }
+
+      setDownloadStatus('Finalizing…');
+      await encoder.flush();
       if (encoderError) throw encoderError;
-
-      const seconds = f / FPS;
-      // Clamp into [0, playbackSeconds] so the tail holds the final frame.
-      const clampedSeconds = Math.min(playbackSeconds, seconds);
-      const dayProgress = clampedSeconds * speed;
-      const idx = Math.min(Math.floor(dayProgress), frames.length - 1);
-      const t = idx >= frames.length - 1 ? 0 : dayProgress - idx;
-
-      session.draw(idx, t, dt);
-
-      const videoFrame = new VideoFrame(canvas, {
-        timestamp: Math.round((f * 1_000_000) / FPS),
-      });
-      try {
-        encoder.encode(videoFrame, { keyFrame: f % FPS === 0 });
-      } finally {
-        videoFrame.close();
-      }
-
-      // Yield to the event loop every ~30 frames so React can repaint the
-      // status banner and the page stays responsive.
-      if (f % 30 === 0) {
-        const pct = Math.round((f / totalFrames) * 100);
-        setDownloadStatus(`Encoding ${pct}%`);
-        await new Promise<void>(r => setTimeout(r, 0));
-      }
+    } finally {
+      if (encoder.state !== 'closed') encoder.close();
     }
 
-    setDownloadStatus('Finalizing…');
-    await encoder.flush();
-    encoder.close();
     muxer.finalize();
-
-    if (encoderError) throw encoderError;
-
-    const target = muxer.target as ArrayBufferTarget;
-    const blob = new Blob([target.buffer], { type: 'video/webm' });
+    const blob = new Blob([muxer.target.buffer], { type: 'video/webm' });
     triggerBlobDownload(blob);
-
     setDownloadStatus('Saved!');
     setTimeout(() => setDownloadStatus(null), 2500);
   };

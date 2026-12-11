@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import { getRankGradientCss, getRankGradientColorAt } from "@/lib/rank-constants";
+import styles from "./MemberGrid.module.css";
 
 interface Member {
   username: string;
@@ -150,8 +151,6 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
         }}
       >
         {members.map((member, memberIndex) => {
-          let isFlipped = false;
-
           const borderGradient = showOnlineOnly
             ? getRankGradientCss(member.discordRank, 'to right')
             : `linear-gradient(to right, ${borders[memberIndex]?.left ?? getRankGradientColorAt(rankName, 0)}, ${borders[memberIndex]?.right ?? getRankGradientColorAt(rankName, 1)})`;
@@ -165,48 +164,30 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
             <div
               key={member.username}
               ref={(el) => { cardRefs.current[memberIndex] = el; }}
+              className={styles.card}
               style={{
-                perspective: '1000px',
                 width: '120px',
                 height: '120px'
               }}
-              onMouseEnter={(e) => {
-                if (!isFlipped) {
-                  const cardInner = e.currentTarget.querySelector('.card-inner') as HTMLElement;
-                  if (cardInner) {
-                    cardInner.style.transform = 'rotateY(180deg)';
-                    isFlipped = true;
-                  }
-                }
-              }}
-              onMouseLeave={(e) => {
-                if (isFlipped) {
-                  const cardInner = e.currentTarget.querySelector('.card-inner') as HTMLElement;
-                  if (cardInner) {
-                    cardInner.style.transform = 'rotateY(0deg)';
-                    isFlipped = false;
-                  }
-                }
-              }}
+              onMouseEnter={event => { event.currentTarget.dataset.flipped = 'true'; }}
+              onMouseLeave={event => { delete event.currentTarget.dataset.flipped; }}
             >
               <div
-                className="card-inner"
+                className={`card-inner ${styles.cardInner}`}
                 style={{
                   position: 'relative',
                   width: '100%',
                   height: '100%',
-                  transformStyle: 'preserve-3d',
-                  transition: 'transform 0.6s',
                   cursor: 'pointer'
                 }}
               >
                 {/* Front of card */}
                 <div
+                  className={styles.cardFront}
                   style={{
                     position: 'absolute',
                     width: '100%',
                     height: '100%',
-                    backfaceVisibility: 'hidden',
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'center',
@@ -229,17 +210,25 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
                     backgroundColor: getOnlineStatusColor(isOnline(member))
                   }} />
 
-                  {/* Minecraft head */}
                   <div style={{
                     width: '40px',
                     height: '40px',
                     backgroundColor: '#8B4513',
                     borderRadius: '4px',
                     marginBottom: '0.25rem',
-                    backgroundImage: `url(https://mc-heads.net/avatar/${member.username}/40)`,
-                    backgroundSize: 'cover',
-                    backgroundPosition: 'center'
-                  }} />
+                    overflow: 'hidden'
+                  }}>
+                    <img
+                      alt=""
+                      src={`https://mc-heads.net/avatar/${member.username}/40`}
+                      width={40}
+                      height={40}
+                      loading="lazy"
+                      decoding="async"
+                      style={{ display: 'block', objectFit: 'cover' }}
+                      onError={event => { event.currentTarget.style.visibility = 'hidden'; }}
+                    />
+                  </div>
 
                   {/* Username */}
                   <div style={{
@@ -269,11 +258,11 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
 
                 {/* Back of card */}
                 <div
+                  className={styles.cardBack}
                   style={{
                     position: 'absolute',
                     width: '100%',
                     height: '100%',
-                    backfaceVisibility: 'hidden',
                     transform: 'rotateY(180deg)',
                     display: 'flex',
                     flexDirection: 'column',

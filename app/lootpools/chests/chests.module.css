@@ -1,0 +1,441 @@
+.navButton:focus-visible,
+.poolPickerButton:focus-visible {
+  outline: 2px solid var(--color-ocean-300);
+  outline-offset: 3px;
+}
+
+.carousel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.carouselStage {
+  position: relative;
+  width: 100%;
+  height: calc(var(--card-h) * var(--px) * 1px);
+  overflow-x: clip;
+  overflow-y: visible;
+  touch-action: pan-y;
+}
+
+.carouselItem {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: calc(var(--card-w) * var(--px) * 1px);
+  margin-left: calc(var(--card-w) * var(--px) * -0.5px);
+  transform: translateX(calc(var(--offset) * (var(--card-w) * var(--px) * 1px + 6rem))) scale(0.8);
+  transform-origin: 50% 60%;
+  opacity: 0.4;
+  filter: saturate(0.55) brightness(0.7);
+  cursor: pointer;
+  transition:
+    transform 520ms var(--ease-out),
+    opacity 320ms var(--ease-out),
+    filter 320ms var(--ease-out);
+}
+
+.carouselItem:hover:not([data-offset="0"]) {
+  opacity: 0.6;
+  filter: saturate(0.75) brightness(0.85);
+}
+
+.carouselItem[data-offset="0"] {
+  z-index: 2;
+  transform: none;
+  opacity: 1;
+  filter: none;
+  cursor: auto;
+}
+
+.carouselItem[data-offset="2"],
+.carouselItem[data-offset="-2"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.carouselPrev,
+.carouselNext {
+  position: absolute;
+  z-index: 3;
+  top: calc(((var(--card-h) - 21) * 0.5 - 8) * var(--px) * 1px);
+}
+
+.carouselPrev {
+  left: calc(50% - var(--card-w) * var(--px) * 0.5px - 22 * var(--px) * 1px);
+}
+
+.carouselNext {
+  left: calc(50% + var(--card-w) * var(--px) * 0.5px + 6 * var(--px) * 1px);
+}
+
+.chestCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+}
+
+.banner {
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--banner-top) * var(--px) * 1px);
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.banner img {
+  width: calc(var(--tex-w) * var(--px) * 1px);
+  height: calc(var(--tex-h) * var(--px) * 1px);
+  image-rendering: pixelated;
+}
+
+.bannerFallback {
+  color: #fff;
+  font-size: calc(var(--px) * 7px);
+  text-shadow: 2px 2px 0 var(--mc-shadow);
+}
+
+.chest {
+  position: relative;
+  width: calc(var(--tex-w) * var(--px) * 1px);
+  height: calc(var(--tex-h) * var(--px) * 1px);
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 calc(var(--px) * 3px) calc(var(--px) * 5px) rgb(0 0 0 / 0.45));
+}
+
+.slots {
+  position: absolute;
+  inset: 0;
+}
+
+.slot {
+  position: absolute;
+  left: calc(var(--slot-x) * var(--px) * 1px);
+  top: calc(var(--slot-y) * var(--px) * 1px);
+  width: calc(18 * var(--px) * 1px);
+  height: calc(18 * var(--px) * 1px);
+  outline: none;
+}
+
+.slotItem {
+  position: absolute;
+  left: calc(var(--px) * 1px);
+  top: calc(var(--px) * 1px);
+  width: calc(16 * var(--px) * 1px);
+  height: calc(16 * var(--px) * 1px);
+  animation: slot-drop 440ms var(--ease-out) both;
+  animation-delay: calc(var(--slot-i) * 14ms + 120ms);
+}
+
+.slotItem::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgb(255 255 255 / 0);
+  transition: background-color 120ms var(--ease-out);
+}
+
+.slot:hover .slotItem::after,
+.slot:focus .slotItem::after {
+  background: rgb(255 255 255 / 0.32);
+}
+
+.slot:focus-visible .slotItem {
+  outline: calc(var(--px) * 1px) solid var(--color-ocean-300);
+  outline-offset: calc(var(--px) * 1px);
+}
+
+@keyframes slot-drop {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--px) * -7px)) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tierTab,
+.itemIcon,
+.shiny {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.tierTab {
+  inset: -50%;
+  width: 200%;
+  height: 200%;
+  background-size: 100% 100%;
+}
+
+.itemIcon {
+  user-select: none;
+}
+
+.shiny {
+  background-size: 100% 500%;
+  background-position: 0 0;
+  animation: shiny-sparkle 5.5s infinite;
+}
+
+@keyframes shiny-sparkle {
+  0% { background-position: 0 0; animation-timing-function: step-end; }
+  1.82% { background-position: 0 25%; animation-timing-function: step-end; }
+  3.64% { background-position: 0 50%; animation-timing-function: step-end; }
+  5.45% { background-position: 0 75%; animation-timing-function: step-end; }
+  7.27%, 100% { background-position: 0 100%; }
+}
+
+.amount {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--px) * -1.5px);
+  color: #fff;
+  font-size: calc(var(--px) * 6px);
+  line-height: 1;
+  text-shadow: calc(var(--px) * 1px) calc(var(--px) * 1px) 0 var(--mc-shadow);
+  font-variant-numeric: tabular-nums;
+}
+
+.missingIcon {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--px) * 9px);
+  text-shadow: calc(var(--px) * 1px) calc(var(--px) * 1px) 0 var(--mc-shadow);
+}
+
+.slotShimmer span {
+  position: absolute;
+  left: calc((var(--slot-x) + 1) * var(--px) * 1px);
+  top: calc((var(--slot-y) + 1) * var(--px) * 1px);
+  width: calc(16 * var(--px) * 1px);
+  height: calc(16 * var(--px) * 1px);
+  background: rgb(255 255 255 / 0.14);
+  animation: slot-pulse 1.4s ease-in-out infinite;
+  animation-delay: calc(var(--slot-i) * 30ms);
+}
+
+@keyframes slot-pulse {
+  0%, 100% { opacity: 0.25; }
+  50% { opacity: 0.9; }
+}
+
+.emptyChest {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 22%;
+  margin: 0;
+  color: #fff;
+  text-align: center;
+  font-size: calc(max(14px, var(--px) * 6px));
+  text-shadow: 2px 2px 0 var(--mc-shadow);
+}
+
+.tooltip {
+  position: absolute;
+  z-index: 5;
+  left: calc((var(--slot-x) + 18) * var(--px) * 1px + 4px);
+  top: calc(var(--slot-y) * var(--px) * 1px - 6px);
+  min-width: 11rem;
+  max-width: 19rem;
+  padding: 0.5rem 0.65rem 0.55rem;
+  background: rgb(16 0 16 / 0.95);
+  border: 2px solid;
+  border-image: linear-gradient(rgb(80 0 255 / 0.6), rgb(40 0 127 / 0.6)) 1;
+  box-shadow: 0 0 0 2px rgb(16 0 16 / 0.95), 0 10px 24px rgb(0 0 0 / 0.45);
+  pointer-events: none;
+  text-shadow: 2px 2px 0 rgb(0 0 0 / 0.55);
+  animation: tooltip-in 140ms var(--ease-out);
+}
+
+.tooltip[data-flip="true"] {
+  left: calc(var(--slot-x) * var(--px) * 1px - 4px);
+  transform: translateX(-100%);
+}
+
+@keyframes tooltip-in {
+  from { opacity: 0; translate: 0 3px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+.tooltip p {
+  margin: 0;
+  line-height: 1.35;
+}
+
+.tooltipName {
+  font-size: 1.05rem;
+}
+
+.tooltipShinyMark {
+  color: #ffd84a;
+}
+
+.tooltipMeta {
+  font-size: 0.9rem;
+  margin-bottom: 0.15rem;
+}
+
+.tooltipLine {
+  font-size: 0.9rem;
+  color: #aaa;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--px) * 4px);
+  height: calc(16 * var(--px) * 1px);
+  margin-top: calc(5 * var(--px) * 1px);
+}
+
+.pageLabel {
+  min-width: 3.5em;
+  color: #fff;
+  text-align: center;
+  font-size: calc(max(14px, var(--px) * 6px));
+  font-variant-numeric: tabular-nums;
+  text-shadow: 2px 2px 0 var(--mc-shadow);
+}
+
+.navButton {
+  width: calc(16 * var(--px) * 1px);
+  height: calc(16 * var(--px) * 1px);
+  padding: 0;
+  border: 0;
+  background:
+    var(--arrow) 50% calc(50% - var(--px) * 1.5px) / calc(6 * var(--px) * 1px) calc(10 * var(--px) * 1px) no-repeat,
+    var(--nav-up) 0 0 / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  cursor: pointer;
+  transition: filter 120ms var(--ease-out);
+}
+
+.navButton:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+.navButton:active:not(:disabled) {
+  background:
+    var(--arrow) 50% calc(50% - var(--px) * 0.5px) / calc(6 * var(--px) * 1px) calc(10 * var(--px) * 1px) no-repeat,
+    var(--nav-down) 0 calc(var(--px) * 1px) / 100% calc(15 * var(--px) * 1px) no-repeat;
+}
+
+.navButton:disabled {
+  background:
+    var(--arrow) 50% calc(50% - var(--px) * 0.5px) / calc(6 * var(--px) * 1px) calc(10 * var(--px) * 1px) no-repeat,
+    var(--nav-off) 0 calc(var(--px) * 1px) / 100% calc(15 * var(--px) * 1px) no-repeat;
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.poolPicker {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 1.1rem;
+  max-width: min(100%, 72rem);
+  margin-bottom: 1rem;
+  padding: 0 1rem;
+}
+
+.poolPickerButton {
+  position: relative;
+  padding: 0.4rem 0.15rem;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.poolPickerButton::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--color-ocean-400);
+  transform: scaleX(0);
+  transition: transform 260ms var(--ease-out);
+}
+
+.poolPickerButton:hover,
+.poolPickerButton[aria-selected="true"] {
+  color: var(--text-primary);
+}
+
+.poolPickerButton[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+
+
+@media (max-width: 820px) {
+  .poolPicker {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .poolPickerButton {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .carouselPrev {
+    left: calc(50% - var(--card-w) * var(--px) * 0.5px - 4 * var(--px) * 1px);
+  }
+
+  .carouselNext {
+    left: calc(50% + var(--card-w) * var(--px) * 0.5px - 12 * var(--px) * 1px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carouselItem {
+    transform: none;
+    filter: none;
+    transition: opacity 120ms linear;
+  }
+
+  .carouselItem:not([data-offset="0"]) {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .slotItem,
+  .tooltip,
+  .slotShimmer span {
+    animation: none;
+  }
+
+  .shiny {
+    animation: none;
+    background-position: 0 50%;
+  }
+
+  .poolPickerButton::after {
+    transition: none;
+  }
+}

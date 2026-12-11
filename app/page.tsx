@@ -1,66 +1,9 @@
-"use client";
-
-import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
-import AnimatedCounter from '@/components/AnimatedCounter';
-
-interface PublicStats {
-  guild: {
-    level: number | null;
-    levelPlacement: number | null;
-    wars: number | null;
-    warsPlacement: number | null;
-    raids: number | null;
-    raidsPlacement: number | null;
-    territories: number | null;
-  };
-  hqSnipes: {
-    season: number | null;
-    count: number;
-  };
-}
+import HomeStats from '@/components/HomeStats';
+import HomeScrollIndicator from '@/components/HomeScrollIndicator';
 
 export default function HomePage() {
-  const [showScrollIndicator, setShowScrollIndicator] = useState(true);
-  const [stats, setStats] = useState<PublicStats | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch('/api/public-stats')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data) setStats(data);
-      })
-      .catch(() => {
-        // stats tiles just stay in their loading state
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    // Check if user has already scrolled this session
-    const hasScrolled = sessionStorage.getItem('homeScrolled');
-    if (hasScrolled) {
-      setShowScrollIndicator(false);
-      return;
-    }
-
-    const handleScroll = () => {
-      if (window.scrollY > 50) {
-        setShowScrollIndicator(false);
-        sessionStorage.setItem('homeScrolled', 'true');
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   return (
     <main className="home-page">
       {/* Hero Section - Side by Side */}
@@ -98,64 +41,11 @@ export default function HomePage() {
         </div>
 
         {/* Scroll Indicator */}
-        {showScrollIndicator && (
-          <div className="scroll-indicator">
-            <span>Scroll</span>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M12 5v14M19 12l-7 7-7-7" />
-            </svg>
-          </div>
-        )}
+        <HomeScrollIndicator />
       </section>
 
       {/* Stats Section - animated counters */}
-      <section className="home-section home-stats-section">
-        <div className="home-section-content">
-          <h2 className="home-section-title">Guild Stats</h2>
-          <div className="home-stats-grid">
-            <div className="home-stat-card">
-              <AnimatedCounter
-                value={stats?.guild.wars ?? null}
-                className="home-stat-value"
-              />
-              <span className="home-stat-label">Total Wars</span>
-              {stats?.guild.warsPlacement && (
-                <span className="home-stat-badge">Server Rank #{stats.guild.warsPlacement}</span>
-              )}
-            </div>
-            <div className="home-stat-card">
-              <AnimatedCounter
-                value={stats?.guild.raids ?? null}
-                className="home-stat-value"
-              />
-              <span className="home-stat-label">Guild Raids</span>
-              {stats?.guild.raidsPlacement && (
-                <span className="home-stat-badge">Server Rank #{stats.guild.raidsPlacement}</span>
-              )}
-            </div>
-            <div className="home-stat-card">
-              <AnimatedCounter
-                value={stats?.guild.level ?? null}
-                className="home-stat-value"
-              />
-              <span className="home-stat-label">Guild Level</span>
-              {stats?.guild.levelPlacement && (
-                <span className="home-stat-badge">Server Rank #{stats.guild.levelPlacement}</span>
-              )}
-            </div>
-            <div className="home-stat-card">
-              <AnimatedCounter
-                value={stats?.hqSnipes.count ?? null}
-                className="home-stat-value"
-              />
-              <span className="home-stat-label">HQ Snipes</span>
-              <span className="home-stat-badge">
-                {stats?.hqSnipes.season ? `Season ${stats.hqSnipes.season}` : 'This Season'}
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
+      <HomeStats />
 
       {/* Features Section */}
       <section className="home-section home-section-dark">

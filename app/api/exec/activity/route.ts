@@ -4,7 +4,7 @@ import { getPool } from '@/lib/db';
 import simpleDatabaseCache from '@/lib/db-cache-simple';
 import { getAllTimeGraidRaidTotals } from '@/lib/graid-raid-totals';
 import { countPendingJoins } from '@/lib/pending-joins';
-import { guildAccountUuids, withoutGuildAccounts } from '@/lib/guild-accounts';
+import { guildAccountUuids, withoutGuildAccounts, uuidKey } from '@/lib/guild-accounts';
 import { counterDelta } from '@/lib/counter-delta';
 
 export const dynamic = 'force-dynamic';
@@ -95,6 +95,16 @@ export async function GET(request: NextRequest) {
     try {
       // Guild-owned accounts (ingredient / LE storage) are on the roster but
       // are not members to be judged for activity (TAQ-88).
+      const roster = await client.query<{
+        uuid: string; ign: string; in_game_rank: string; joined_at: Date | null;
+      }>('SELECT uuid::text, ign, in_game_rank, joined_at FROM guild_roster');
+      const cachedMembers = new Map(allMembers.map(member => [uuidKey(member.uuid), member]));
+      allMembers = roster.rows.map(row => ({
+        contributed: 0, wars: null, raids: 0, shells: 0, lastJoin: null, playtime: 0,
+        ...cachedMembers.get(uuidKey(row.uuid)),
+        uuid: row.uuid, username: row.ign, guildRankName: row.in_game_rank,
+        joined: row.joined_at?.toISOString(),
+      }));
       allMembers = withoutGuildAccounts(allMembers, await guildAccountUuids(client));
 
       const discordLinksResult = await client.query(
@@ -188,7 +198,7 @@ export async function GET(request: NextRequest) {
         members: enrichedMembers,
         weeklyRequirement: WEEKLY_REQUIREMENT,
         pendingJoins,
-      });
+      }, { headers: { 'Cache-Control': 'private, no-store' } });
     } finally {
       client.release();
     }
