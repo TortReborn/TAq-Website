@@ -84,26 +84,30 @@ async function fetchHqSnipesThisSeason(): Promise<{ season: number | null; count
 // (needed for per-request rate limiting) disables Next's data cache defaults,
 // so without this every landing-page visit paid 4 live Wynncraft round-trips.
 const WYNN_STATS_TTL_MS = 5 * 60 * 1000;
-let wynnStatsCache: {
-  expires: number;
-  data: [GuildProfile | null, number | null, number | null, number | null];
-} | null = null;
+type WynnStats = [GuildProfile | null, number | null, number | null, number | null];
+let wynnStatsCache: { expires: number; data: WynnStats } | null = null;
+let wynnStatsRequest: Promise<WynnStats> | null = null;
 
-async function fetchWynnStats() {
+async function fetchWynnStats(): Promise<WynnStats> {
   if (wynnStatsCache && wynnStatsCache.expires > Date.now()) {
     return wynnStatsCache.data;
   }
-  const data = await Promise.all([
-    fetchGuildProfile(),
-    fetchLeaderboardPlacement('guildWars'),
-    fetchLeaderboardPlacement('guildTotalRaids'),
-    fetchLeaderboardPlacement('guildLevel'),
-  ] as const);
-  // Only cache fully-successful results so transient API failures retry
-  if (data.every(d => d !== null)) {
-    wynnStatsCache = { expires: Date.now() + WYNN_STATS_TTL_MS, data };
+  if (!wynnStatsRequest) {
+    wynnStatsRequest = Promise.all([
+      fetchGuildProfile(),
+      fetchLeaderboardPlacement('guildWars'),
+      fetchLeaderboardPlacement('guildTotalRaids'),
+      fetchLeaderboardPlacement('guildLevel'),
+    ]).then(data => {
+      if (data.every(d => d !== null)) {
+        wynnStatsCache = { expires: Date.now() + WYNN_STATS_TTL_MS, data };
+      }
+      return data;
+    }).finally(() => {
+      wynnStatsRequest = null;
+    });
   }
-  return data;
+  return wynnStatsRequest;
 }
 
 export async function GET(request: NextRequest) {
