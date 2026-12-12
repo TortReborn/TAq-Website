@@ -5,6 +5,7 @@
  */
 
 import { Pool, PoolClient } from 'pg';
+import { applySchema } from './apply-schema';
 import {
   AlliancePayload,
   EventPayload,
@@ -36,8 +37,6 @@ export async function ensureChronicleTables(pool: Pool): Promise<void> {
       joined_at   TIMESTAMPTZ  NOT NULL,
       left_at     TIMESTAMPTZ  NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_chronicle_memberships_alliance
-      ON chronicle_memberships(alliance_id);
     CREATE TABLE IF NOT EXISTS chronicle_events (
       id          SERIAL PRIMARY KEY,
       event_type  VARCHAR(20)  NOT NULL,
@@ -64,13 +63,13 @@ export async function ensureChronicleTables(pool: Pool): Promise<void> {
       review_note    VARCHAR(300) NULL,
       reviewed_at    TIMESTAMPTZ  NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_chronicle_submissions_status
-      ON chronicle_submissions(status);
-    ALTER TABLE chronicle_events
-      ADD COLUMN IF NOT EXISTS alliances JSONB NOT NULL DEFAULT '[]';
-    ALTER TABLE chronicle_alliances
-      ADD COLUMN IF NOT EXISTS kind VARCHAR(12) NOT NULL DEFAULT 'war';
   `);
+  await applySchema(pool, [
+    'CREATE INDEX IF NOT EXISTS idx_chronicle_memberships_alliance ON chronicle_memberships(alliance_id)',
+    'CREATE INDEX IF NOT EXISTS idx_chronicle_submissions_status ON chronicle_submissions(status)',
+    `ALTER TABLE chronicle_events ADD COLUMN IF NOT EXISTS alliances JSONB NOT NULL DEFAULT '[]'`,
+    `ALTER TABLE chronicle_alliances ADD COLUMN IF NOT EXISTS kind VARCHAR(12) NOT NULL DEFAULT 'war'`,
+  ]);
   tablesReady = true;
 }
 

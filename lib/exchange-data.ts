@@ -107,31 +107,39 @@ export async function getExchangeGaps(
   }
 
   try {
-    // Day-granular scan finds the gaps; the correlated subqueries then
-    // resolve each one to precise boundaries (last exchange before, first
-    // exchange after — both index-only lookups on exchange_time). Precise
+    // Walks the exchange_time index one day at a time: each step jumps to the
+    // first exchange after the current day, so finding the ~3k logged days
+    // costs ~3k index probes instead of a scan and sort of every exchange.
+    // A gap's end is the first exchange after it, which the walk already
+    // has; its start is the last exchange of the day before. Precise
     // ends matter: the UI's "jump to next data" lands on gap_end, which
     // must be the actual moment logging resumed, not midnight of that day
     // (e.g. the 2021-05-11 resumption was at 20:01 UTC — a day-granular
     // end left ~20 hours of unexplained frozen map after the jump).
     const result = await pool.query(`
-      WITH daily AS (
-        SELECT DISTINCT DATE_TRUNC('day', exchange_time)::date AS d
-        FROM territory_exchanges
+      WITH RECURSIVE days AS (
+        SELECT (SELECT MIN(exchange_time) FROM territory_exchanges) AS t
+        UNION ALL
+        SELECT (SELECT MIN(te.exchange_time) FROM territory_exchanges te
+                 WHERE te.exchange_time >= DATE_TRUNC('day', d.t) + interval '1 day')
+        FROM days d
+        WHERE d.t IS NOT NULL
+      ), daily AS (
+        SELECT DATE_TRUNC('day', t)::date AS d, t AS first_t
+        FROM days
+        WHERE t IS NOT NULL
       ), with_next AS (
-        SELECT d, LEAD(d) OVER (ORDER BY d) AS next_d
+        SELECT d,
+               LEAD(d) OVER (ORDER BY d) AS next_d,
+               LEAD(first_t) OVER (ORDER BY d) AS next_first
         FROM daily
-      ), day_gaps AS (
-        SELECT d, next_d
-        FROM with_next
-        WHERE next_d - d > $1
       )
       SELECT
         (SELECT MAX(te.exchange_time) FROM territory_exchanges te
           WHERE te.exchange_time < (g.d + interval '1 day')) AS gap_start,
-        (SELECT MIN(te.exchange_time) FROM territory_exchanges te
-          WHERE te.exchange_time >= g.next_d) AS gap_end
-      FROM day_gaps g
+        g.next_first AS gap_end
+      FROM with_next g
+      WHERE g.next_d - g.d > $1
     `, [GAP_THRESHOLD_DAYS]);
 
     gapCache = result.rows
