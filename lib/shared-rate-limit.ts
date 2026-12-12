@@ -34,6 +34,7 @@ async function ensureTable(): Promise<void> {
     tableReady = true;
     return;
   }
+  // ddl-guarded: only reached when to_regclass found no table, so never on a live database
   await pool.query(`
     CREATE TABLE IF NOT EXISTS rate_limit_buckets (
       bucket_key    VARCHAR(80)  NOT NULL,
