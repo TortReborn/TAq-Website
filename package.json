@@ -45,8 +45,5 @@
     "subset-font": "^2.7.0",
     "typescript": "5.5.4",
     "vitest": "^4.1.12"
-  },
-  "overrides": {
-    "@vercel/cli-config": "0.3.7"
   }
 }
