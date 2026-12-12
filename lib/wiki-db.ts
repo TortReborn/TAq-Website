@@ -96,12 +96,14 @@ export async function ensureWikiTables(pool: Pool): Promise<void> {
     );
   `);
   // Full-text search vector (separate statement: generated columns can't be
-  // added twice, and IF NOT EXISTS isn't supported for them on older PG)
+  // added twice, and IF NOT EXISTS isn't supported for them on older PG).
+  // to_regclass resolves wiki_pages exactly as the ALTER below will, so a
+  // table in another schema can't make this skip.
   await pool.query(`
     DO $$ BEGIN
       IF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_name = 'wiki_pages' AND column_name = 'search_tsv'
+        SELECT 1 FROM pg_attribute
+        WHERE attrelid = to_regclass('wiki_pages') AND attname = 'search_tsv' AND NOT attisdropped
       ) THEN
         ALTER TABLE wiki_pages ADD COLUMN search_tsv tsvector
           GENERATED ALWAYS AS (
