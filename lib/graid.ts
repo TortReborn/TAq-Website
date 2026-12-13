@@ -428,15 +428,14 @@ async function buildLegacyRows(client: any, event: ActiveEvent): Promise<Row[]> 
 const EVENT_COLS = `id, title, start_ts, end_ts, active, min_points, le_per_point,
                     low_rank_reward, high_rank_reward, min_completions, bonus_threshold, bonus_amount`;
 
-async function fetchByQuery(sql: string, params: any[]): Promise<{ event: ActiveEvent | null; rows: Row[] }> {
-  const pool = getPool();
-  const client = await pool.connect();
+async function fetchByQuery(sql: string, params: number[], includeRows = true): Promise<{ event: ActiveEvent | null; rows: Row[] }> {
+  const client = await getPool().connect();
   try {
-    const evRes = await client.query(sql, params);
+    const evRes = await client.query<EventRow>(sql, params);
     if (evRes.rowCount === 0) return { event: null, rows: [] };
     const event = buildEvent(evRes.rows[0]);
     await loadEventConfig(client, event);
-    const rows = await buildRows(client, event);
+    const rows = includeRows ? await buildRows(client, event) : [];
     return { event, rows };
   } finally {
     client.release();
@@ -447,13 +446,13 @@ export function fetchEventById(id: number) {
   return fetchByQuery(`SELECT ${EVENT_COLS} FROM graid_events WHERE id = $1`, [id]);
 }
 
-export function fetchMostRecentEvent() {
+export function fetchCurrentOrLatestEvent(includeRows: boolean) {
   return fetchByQuery(
-    `SELECT ${EVENT_COLS} FROM graid_events WHERE end_ts IS NOT NULL ORDER BY end_ts DESC LIMIT 1`,
-    []
+    `SELECT ${EVENT_COLS} FROM graid_events
+     WHERE active = TRUE OR end_ts IS NOT NULL
+     ORDER BY (active IS TRUE) DESC, end_ts DESC NULLS LAST, id DESC
+     LIMIT 1`,
+    [],
+    includeRows,
   );
-}
-
-export function fetchActiveEvent() {
-  return fetchByQuery(`SELECT ${EVENT_COLS} FROM graid_events WHERE active = TRUE LIMIT 1`, []);
 }

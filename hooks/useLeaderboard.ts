@@ -1,8 +1,8 @@
 import useSWR from 'swr';
 import { fetcher } from './fetcher';
 
-export function useLeaderboard() {
-  const { data, error, isLoading, mutate } = useSWR('/api/members/activity', fetcher, {
+export function useLeaderboard(authenticated: boolean) {
+  const { data, error, isLoading, mutate } = useSWR(authenticated ? '/api/members/activity' : null, fetcher, {
     revalidateOnFocus: false,
     refreshInterval: 60000,
     dedupingInterval: 30000,

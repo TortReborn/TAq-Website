@@ -9,7 +9,7 @@ export default function EventSkeleton() {
       paddingRight: '1rem'
     }}>
       <div style={{
-        maxWidth: '48rem',
+        maxWidth: '52rem',
         width: '100%',
         display: 'flex',
         flexDirection: 'column',
@@ -25,10 +25,10 @@ export default function EventSkeleton() {
           borderRadius: '1rem',
           border: '3px solid var(--border-emphasis)'
         }}>
-          <div className="skeleton" style={{ width: '220px', height: '2rem', margin: '0 auto 1rem' }} />
-          <div className="skeleton" style={{ width: '300px', height: '1rem', margin: '0 auto 0.5rem' }} />
-          <div className="skeleton" style={{ width: '250px', height: '1rem', margin: '0 auto 0.5rem' }} />
-          <div className="skeleton" style={{ width: '200px', height: '1rem', margin: '0 auto' }} />
+          <div className="skeleton" style={{ width: 'min(100%, 220px)', height: '2rem', margin: '0 auto 1rem' }} />
+          <div className="skeleton" style={{ width: 'min(100%, 300px)', height: '1rem', margin: '0 auto 0.5rem' }} />
+          <div className="skeleton" style={{ width: 'min(100%, 250px)', height: '1rem', margin: '0 auto 0.5rem' }} />
+          <div className="skeleton" style={{ width: 'min(100%, 200px)', height: '1rem', margin: '0 auto' }} />
         </div>
 
         {/* Table */}

@@ -52,9 +52,9 @@ export default function LootpoolsPage() {
   return (
     <LootTooltipProvider>
       <div ref={pageRef} className={styles.page} style={{ '--page-top': `${top}px` } as CSSProperties}>
-        <header className={`${shell.header} ${styles.header}`}>
+        <header className={`${shell.header} ${styles.header}`} data-page-enter="heading">
           <ResetPanel mode={mode} />
-          <h1 className={shell.title}>Weekly Lootpools</h1>
+          <h1 data-shoreline-heading className={shell.title}>Weekly Lootpools</h1>
           <LootModeSwitch value={mode} onChange={setMode} />
         </header>
 
@@ -91,7 +91,7 @@ export default function LootpoolsPage() {
             </div>
           )}
 
-          <aside className={styles.rail} aria-label="Ward market">
+          <aside className={styles.rail} data-page-enter="after" aria-label="Ward market">
             <WardSetTracker wardSet={prices.data?.wardSet ?? null} loading={prices.loading} />
           </aside>
         </div>

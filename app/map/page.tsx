@@ -11,6 +11,7 @@ import TerritoryHoverPanel from "@/components/TerritoryHoverPanel";
 import TradeRoutesOverlay from "@/components/TradeRoutesOverlay";
 import GuildTerritoryCount from "@/components/GuildTerritoryCount";
 import MapModeSelector from "@/components/MapModeSelector";
+import MapLoading from "./MapLoading";
 import { ChronicleData, allianceColorsAt, allianceTimelineSpans, chronicleEventColor } from "@/lib/chronicle";
 import type { TimelineEventMarker } from "@/components/HistoryTimeline";
 import dynamic from "next/dynamic";
@@ -173,8 +174,11 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const cameraSizeRef = useRef({ width: 0, height: 0 });
   const pixiPaintRef = useRef<PaintPixiMap | null>(null);
   const pixiJumpRef = useRef<PixiJump | null>(null);
-  const [pixiEnabled, setPixiEnabled] = useState(false);
-  const [pixiReady, setPixiReady] = useState(false);
+  const [renderer, setRenderer] = useState<'pending' | 'svg' | 'pixi-loading' | 'pixi' | 'svg-fallback'>('pending');
+  const pixiEnabled = renderer !== 'pending' && renderer !== 'svg';
+  const pixiReady = renderer === 'pixi';
+  const [mapImageStatus, setMapImageStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [initialLoadComplete, setInitialLoadComplete] = useState(false);
   const labelScaleRef = useRef(1);
   const renderBoundsRef = useRef<MapBounds | null>(null);
   const [renderBounds, setRenderBounds] = useState<MapBounds | null>(null);
@@ -183,7 +187,19 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const saveTransformRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setPixiEnabled(new URLSearchParams(window.location.search).get('renderer') !== 'svg');
+    const useSvg = new URLSearchParams(window.location.search).get('renderer') === 'svg';
+    setRenderer(useSvg ? 'svg' : 'pixi-loading');
+  }, []);
+
+  useEffect(() => {
+    const image = mapImageRef.current;
+    if (!image) return;
+    let active = true;
+    image.decode().then(
+      () => { if (active) setMapImageStatus('ready'); },
+      () => { if (active) setMapImageStatus('error'); },
+    );
+    return () => { active = false; };
   }, []);
 
   const getMapView = useCallback(() => ({
@@ -269,7 +285,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
   const handlePixiRenderer = useCallback((paint: PaintPixiMap | null) => {
     pixiPaintRef.current = paint;
-    setPixiReady(!!paint);
+    setRenderer(paint ? 'pixi' : 'svg-fallback');
     queueTransform();
   }, [queueTransform]);
 
@@ -362,6 +378,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const [isConflictFocused, setIsConflictFocused] = useState(false);
   const [factions, setFactions] = useState<Record<string, { name: string; color: string; guilds: string[] }>>({});
   const [territories, setTerritories] = useState<Record<string, Territory>>({});
+  const [liveDataStatus, setLiveDataStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [guildColors, setGuildColors] = useState<Record<string, string>>({});
   const [verboseData, setVerboseData] = useState<Record<string, TerritoryVerboseData> | null>(null);
   const [externalsData, setExternalsData] = useState<TerritoryExternalsData | null>(null);
@@ -401,7 +418,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   const useSavedHistoryDate = useRef(true);
 
   // First-visit tour of the history view's controls (replayable via ? button)
-  const tour = useOnboardingTour(viewMode === 'history', MAP_TOUR_STEPS, 'map_history_tour_complete');
+  const tour = useOnboardingTour(initialLoadComplete && viewMode === 'history', MAP_TOUR_STEPS, 'map_history_tour_complete');
 
   // (Re)fetch chronicle data each time the layer is opened, so exec edits and
   // deletions show up without a page reload; existing data stays while loading
@@ -693,10 +710,13 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
         const territoryData = await loadTerritories();
 
         if (isMounted) {
+          const count = Object.keys(territoryData).length;
           setTerritories(prev => mergePreservingIdentity(prev, territoryData));
-          doneLive({ territories: Object.keys(territoryData).length });
+          setLiveDataStatus(prev => count > 0 ? 'ready' : prev === 'ready' ? prev : 'error');
+          doneLive({ territories: count });
         }
       } catch (error) {
+        if (isMounted) setLiveDataStatus(prev => prev === 'ready' ? prev : 'error');
         mapError('live', 'Failed to load live territory data', error);
       }
     };
@@ -956,7 +976,22 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
   }, [viewMode, historyTimestamp, targetStore, initialOwnerMap, initialSnapshot, verboseData, historyBounds]);
 
   const isLoadingHistory = viewMode === 'history' && historyTerritories === null;
-  const historyOverlayWanted = isLoadingHistory;
+  const territoryDataReady = viewMode === 'history' ? !isLoadingHistory : liveDataStatus === 'ready';
+  const rendererReady = pixiReady || renderer === 'svg' || renderer === 'svg-fallback';
+  const mapReady = isInitialized && rendererReady && mapImageStatus === 'ready' && territoryDataReady;
+  const mapLoadError = mapImageStatus === 'error'
+    ? "Couldn't load the map image."
+    : viewMode === 'live' && liveDataStatus === 'error' ? "Territory data is unavailable." : undefined;
+
+  useEffect(() => {
+    if (initialLoadComplete || !mapReady) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setInitialLoadComplete(true));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialLoadComplete, mapReady]);
+
+  const historyOverlayWanted = initialLoadComplete && isLoadingHistory;
   const [showHistoryLoadingOverlay, setShowHistoryLoadingOverlay] = useState(false);
   useEffect(() => {
     if (!historyOverlayWanted) {
@@ -2199,6 +2234,7 @@ export function MapPageContent({ initialMode, initialLayer }: { initialMode?: 'l
 
         <OnboardingTour {...tour} />
       </div>
+      <MapLoading ready={initialLoadComplete} error={mapLoadError} />
     </main>
   );
 }

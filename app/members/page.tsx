@@ -99,7 +99,7 @@ export default function MembersPage() {
           justifyContent: 'center'
         }}>
           {/* Unified Header */}
-          <div className="members-header-container" style={{
+          <div className="members-header-container" data-page-enter="card" style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -137,14 +137,14 @@ export default function MembersPage() {
               textAlign: 'center',
               minWidth: '200px'
             }}>
-              <h1 style={{
+              <h1 data-shoreline-heading style={{
                 fontSize: 'clamp(1.5rem, 3vw, 2.5rem)',
                 fontWeight: '800',
                 background: 'linear-gradient(135deg, var(--color-ocean-400), var(--color-ocean-600))',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
-                margin: 0,
+                margin: '0 auto',
                 letterSpacing: '-0.02em'
               }}>
                 Guild Members

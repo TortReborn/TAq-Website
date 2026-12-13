@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { fetchActiveEvent, fetchMostRecentEvent } from '@/lib/graid';
+import { fetchCurrentOrLatestEvent } from '@/lib/graid';
 import { checkRateLimit, incrementRateLimit, createRateLimitResponse, addRateLimitHeaders } from '@/lib/rate-limit';
 import { requireGuildSession } from '@/lib/exec-auth';
 import type { Row } from '@/lib/graid';
@@ -27,30 +27,23 @@ export async function GET(request: NextRequest) {
   incrementRateLimit(request, 'graid-event');
 
   try {
-    // Session check and event fetch are independent — run them concurrently
-    const [session, { event, rows }] = await Promise.all([
-      requireGuildSession(request),
-      fetchActiveEvent(),
+    const summaryOnly = request.nextUrl.searchParams.get('summary') === '1';
+    const [{ event, rows }, session] = await Promise.all([
+      fetchCurrentOrLatestEvent(!summaryOnly),
+      summaryOnly ? null : requireGuildSession(request),
     ]);
+    const isFallback = event !== null && event.active !== true;
     const authorized = !!session;
-    let fallback = null;
-    if (!event) {
-      fallback = await fetchMostRecentEvent();
-    }
-
-    const showEvent = event || fallback?.event;
-    const showRows = event ? rows : fallback?.rows || [];
-    const isFallback = !event && !!fallback?.event;
-    const isLegacy = showEvent?.rewardMode === 'legacy';
-
-    const jsonResponse = NextResponse.json({
-      event: showEvent,
-      rows: authorized ? showRows : [],
-      isFallback,
-      authorized,
-      highestPayout: authorized ? undefined : highestPayout(showRows, isLegacy),
-      totalPayout: authorized ? undefined : totalPayout(showRows, isLegacy),
-    });
+    const jsonResponse = summaryOnly
+      ? NextResponse.json({ event, isFallback })
+      : NextResponse.json({
+          event: event ?? undefined,
+          rows: authorized ? rows : [],
+          isFallback,
+          authorized,
+          highestPayout: authorized ? undefined : highestPayout(rows, event?.rewardMode === 'legacy'),
+          totalPayout: authorized ? undefined : totalPayout(rows, event?.rewardMode === 'legacy'),
+        });
 
     return addRateLimitHeaders(jsonResponse, rateLimitCheck.remainingRequests, rateLimitCheck.resetTime);
   } catch (error) {

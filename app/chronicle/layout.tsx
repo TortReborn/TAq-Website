@@ -12,11 +12,7 @@ import { canEnterChronicle } from '@/lib/chronicle-gate';
  * direct fetch cannot see what the pages hide. See lib/chronicle-gate.ts.
  *
  * Long-form reading needs a calm, near-opaque surface, but that surface is
- * painted by `.site-bg-reading` in the root layout rather than here. Inside
- * this layout it would be a child of PageTransition's animated wrapper, so
- * the wrapper's opacity fade-in would run over the darkening itself and the
- * undarkened background photo would flash through on every navigation
- * between Chronicle pages.
+ * painted by `.site-bg-reading` in the site shell.
  */
 export default async function ChroniclesLayout({ children }: { children: React.ReactNode }) {
   const principal = await resolveWikiPrincipalFromCookies().catch(() => null);

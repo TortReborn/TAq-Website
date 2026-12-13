@@ -63,7 +63,12 @@ function evenSplitBorders(rankName: string, count: number): BorderStop[] {
   }));
 }
 
-function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; members: Member[]; showOnlineOnly: boolean }) {
+function RankSection({ rankName, members, showOnlineOnly, enter }: {
+  rankName: string;
+  members: Member[];
+  showOnlineOnly: boolean;
+  enter: boolean;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [borders, setBorders] = useState<BorderStop[]>(() => evenSplitBorders(rankName, members.length));
@@ -111,7 +116,7 @@ function RankSection({ rankName, members, showOnlineOnly }: { rankName: string; 
   }, [members, rankName, showOnlineOnly]);
 
   return (
-    <div style={{ marginBottom: '3rem' }}>
+    <div data-page-enter={enter ? 'after' : undefined} style={{ marginBottom: '3rem' }}>
       {/* Header with rank title */}
       <div style={{
         display: 'flex',
@@ -366,12 +371,13 @@ export default function MemberGrid({ members, onRefresh, showOnlineOnly = false 
   return (
     <div style={{ width: '100%' }}>
       {/* Member grid organized by rank */}
-      {sortedRanks.map((rankName) => (
+      {sortedRanks.map((rankName, index) => (
         <RankSection
           key={rankName}
           rankName={rankName}
           members={groupedMembers[rankName]}
           showOnlineOnly={showOnlineOnly}
+          enter={index === 0}
         />
       ))}
 

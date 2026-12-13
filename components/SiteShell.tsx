@@ -1,11 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useState, useEffect } from "react";
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import NavLink from '@/components/NavLink';
-import PageTransition from '@/components/PageTransition';
+import { useState, useEffect, useTransition } from "react";
+import { usePathname, useRouter } from 'next/navigation';
+import NavLink, { NavigationContext } from '@/components/NavLink';
 import AnalyticsProvider from '@/components/AnalyticsProvider';
 import BottomBar from '@/components/BottomBar';
 import { Analytics } from "@vercel/analytics/react";
@@ -17,6 +15,26 @@ import { canEnterChronicle } from '@/lib/chronicle-gate';
 
 export default function SiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [entryPath, setEntryPath] = useState<string | null>(pathname);
+  const router = useRouter();
+  const [navigationPending, startNavigation] = useTransition();
+  const [showNavigationProgress, setShowNavigationProgress] = useState(false);
+
+  useEffect(() => {
+    if (!navigationPending) return;
+    const timer = setTimeout(() => setShowNavigationProgress(true), 120);
+    return () => clearTimeout(timer);
+  }, [navigationPending]);
+
+  useEffect(() => {
+    if (entryPath !== null && entryPath !== pathname) setEntryPath(null);
+  }, [entryPath, pathname]);
+
+  function navigate(href: string) {
+    if (!navigationPending) setShowNavigationProgress(false);
+    startNavigation(() => router.push(href));
+  }
+
   const usesFixedBg = !(pathname === '/map' || pathname.startsWith('/map/'));
   const isMembersPage = pathname === '/members';
   const isReadingSurface = pathname.startsWith('/chronicle');
@@ -67,7 +85,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <>
+    <NavigationContext.Provider value={navigate}>
       {usesFixedBg && <div className="site-bg-fixed" aria-hidden="true" />}
       {usesFixedBg && <div className={`site-bg-dark-overlay${isMembersPage ? ' is-active' : ''}`} aria-hidden="true" />}
       {usesFixedBg && isReadingSurface && <div className="site-bg-reading" aria-hidden="true" />}
@@ -83,7 +101,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
         position: 'relative'
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
-          <Link
+          <NavLink
             href="/"
             style={{
               textDecoration: 'none',
@@ -116,7 +134,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                 filter: 'drop-shadow(0 1px 3px rgba(0,0,0,0.2))'
               }}
             />
-          </Link>
+          </NavLink>
 
           <div className="desktop-nav" style={{
             display: 'flex',
@@ -183,7 +201,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
               e.currentTarget.style.boxShadow = 'none';
             }}
           >Graid Event</NavLink>
-          <Link
+          <NavLink
             href="/map"
             style={{
               color: 'var(--text-primary)',
@@ -202,7 +220,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
               e.currentTarget.style.background = 'transparent';
               e.currentTarget.style.boxShadow = 'none';
             }}
-          >Map</Link>
+          >Map</NavLink>
           {showChronicle && (
           <NavLink
             href="/chronicle"
@@ -294,7 +312,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           {authenticated && isAngler ? (
-            <Link
+            <NavLink
               href="/apply/hammerhead"
               className="mobile-apply-button"
               style={{
@@ -320,7 +338,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
               }}
             >
               Hammerhead Application
-            </Link>
+            </NavLink>
           ) : isBelowAngler ? (
             <button
               type="button"
@@ -377,7 +395,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           )}
 
           {!authenticated && (
-          <Link
+          <NavLink
             href="/login"
             className="mobile-apply-button"
             style={{
@@ -403,7 +421,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
             }}
           >
             Sign in
-          </Link>
+          </NavLink>
           )}
 
           {realIsExec && (
@@ -680,7 +698,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
                 e.currentTarget.style.background = 'transparent';
               }}
             >Graid Event</NavLink>
-            <Link
+            <NavLink
               href="/map"
               onClick={() => setMobileMenuOpen(false)}
               style={{
@@ -698,7 +716,7 @@ export default function SiteShell({ children }: { children: ReactNode }) {
               onMouseLeave={(e) => {
                 e.currentTarget.style.background = 'transparent';
               }}
-            >Map</Link>
+            >Map</NavLink>
             {showChronicle && (
             <NavLink
               href="/chronicle"
@@ -869,13 +887,19 @@ export default function SiteShell({ children }: { children: ReactNode }) {
             )}
           </div>
         )}
+        {navigationPending && showNavigationProgress && <div className="site-nav-progress" aria-hidden="true" />}
+        <div className="site-nav-status" role="status">
+          {navigationPending && showNavigationProgress ? 'Loading page' : ''}
+        </div>
       </nav>
-      <div className={usesFixedBg ? 'site-content site-content-with-bg' : 'site-content'} style={{ flex: '1 0 auto' }}>
+      <div
+        className={usesFixedBg ? 'site-content site-content-with-bg' : 'site-content'}
+        data-route-shoreline={pathname !== entryPath ? '' : undefined}
+        style={{ flex: '1 0 auto' }}
+      >
         <ViewAsContext.Provider value={viewAs}>
         <AnalyticsProvider>
-          <PageTransition>
-            {children}
-          </PageTransition>
+          {children}
         </AnalyticsProvider>
         </ViewAsContext.Provider>
       </div>
@@ -889,6 +913,6 @@ export default function SiteShell({ children }: { children: ReactNode }) {
         }}
       />
       <BottomBar />
-    </>
+    </NavigationContext.Provider>
   );
 }
