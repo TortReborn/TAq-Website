@@ -395,8 +395,7 @@ body > .site-bg-fixed ~ footer {
 
 /* Fixed background photo — mounted in the root layout so it
    stays pinned to the viewport while page content scrolls over it. A
-   transformed ancestor (e.g. PageTransition's animated wrapper) would
-   otherwise become its containing block and break position: fixed. */
+   transformed ancestor would become its containing block and break position: fixed. */
 .site-bg-fixed {
   position: fixed;
   inset: 0;
@@ -466,11 +465,7 @@ body > .site-bg-fixed ~ footer {
 }
 
 /* Near-opaque reading surface for long-form pages (the Chronicles). Rendered
-   in the root layout as a sibling of PageTransition, deliberately: when this
-   darkening lived inside the route layout it was a child of the transition
-   wrapper, so the wrapper's opacity fade-in ran over it and the undarkened
-   background photo flashed through on every navigation. Out here it never
-   animates. */
+   in the site shell so it stays independent of route content. */
 .site-bg-reading {
   position: fixed;
   inset: 0;
@@ -1113,6 +1108,38 @@ body > .site-bg-fixed ~ footer {
   border-radius: 0.5rem;
 }
 
+.graid-standings-status {
+  width: 100%;
+  min-height: 7rem;
+  padding: 1.25rem 1.5rem;
+  border: 3px solid var(--border-emphasis);
+  color: var(--text-secondary);
+}
+
+.graid-standings-status p {
+  margin: 0 0 0.75rem;
+}
+
+.graid-standings-status button {
+  padding: 0.35rem 0.8rem;
+  border: 1px solid var(--border-card);
+  border-radius: 0.375rem;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.graid-standings-status .skeleton {
+  width: min(60%, 20rem);
+  height: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
 /* ========== SCROLLBAR ==========
    Applied globally so every scrollable element — the page, exec panels,
    modals — uses the same themed scrollbar instead of the browser default. */
@@ -1157,18 +1184,41 @@ body > .site-bg-fixed ~ footer {
   }
 }
 
-.page-transition-wrapper {
-  animation: page-fade-in 200ms ease-out;
+.site-nav-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--color-ocean-400) 30%, transparent);
 }
 
-@keyframes page-fade-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+.site-nav-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.site-nav-progress::after {
+  content: '';
+  display: block;
+  width: 35%;
+  height: 100%;
+  background: var(--color-ocean-400);
+  animation: navigation-progress 900ms ease-in-out infinite;
+}
+
+@keyframes navigation-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(290%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-nav-progress::after {
+    width: 100%;
+    animation: none;
   }
 }
 

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import NavLink from '@/components/NavLink';
 import Image from 'next/image';
 import HomeStats from '@/components/HomeStats';
 import HomeScrollIndicator from '@/components/HomeScrollIndicator';
@@ -107,34 +107,34 @@ export default function HomePage() {
               </div>
               <span className="home-link-arrow">→</span>
             </a>
-            <Link href="/members" className="home-link">
+            <NavLink href="/members" className="home-link">
               <div className="home-link-content">
                 <span className="home-link-title">Members</span>
                 <span className="home-link-desc">Browse the roster and member profiles</span>
               </div>
               <span className="home-link-arrow">→</span>
-            </Link>
-            <Link href="/leaderboard" className="home-link">
+            </NavLink>
+            <NavLink href="/leaderboard" className="home-link">
               <div className="home-link-content">
                 <span className="home-link-title">Leaderboard</span>
                 <span className="home-link-desc">Rank members by contribution</span>
               </div>
               <span className="home-link-arrow">→</span>
-            </Link>
-            <Link href="/graid-event" className="home-link">
+            </NavLink>
+            <NavLink href="/graid-event" className="home-link">
               <div className="home-link-content">
                 <span className="home-link-title">Guild Raid Events</span>
                 <span className="home-link-desc">Follow current and past graid events</span>
               </div>
               <span className="home-link-arrow">→</span>
-            </Link>
-            <Link href="/lootpools" className="home-link">
+            </NavLink>
+            <NavLink href="/lootpools" className="home-link">
               <div className="home-link-content">
                 <span className="home-link-title">Lootpools</span>
                 <span className="home-link-desc">Check weekly lootrun and raid rotations</span>
               </div>
               <span className="home-link-arrow">→</span>
-            </Link>
+            </NavLink>
           </div>
         </div>
       </section>

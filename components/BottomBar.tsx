@@ -1,6 +1,6 @@
 "use client";
 
-import Link from 'next/link';
+import NavLink from '@/components/NavLink';
 import { usePathname } from 'next/navigation';
 
 export default function BottomBar() {
@@ -59,7 +59,7 @@ export default function BottomBar() {
           gap: '1rem',
           justifyContent: 'center'
         }}>
-          <Link
+          <NavLink
             href="/members"
             style={{
               color: 'var(--text-secondary)',
@@ -71,8 +71,8 @@ export default function BottomBar() {
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Members
-          </Link>
-          <Link
+          </NavLink>
+          <NavLink
             href="/leaderboard"
             style={{
               color: 'var(--text-secondary)',
@@ -84,8 +84,8 @@ export default function BottomBar() {
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Leaderboard
-          </Link>
-          <Link
+          </NavLink>
+          <NavLink
             href="/graid-event"
             style={{
               color: 'var(--text-secondary)',
@@ -97,8 +97,8 @@ export default function BottomBar() {
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Graid Event
-          </Link>
-          <Link
+          </NavLink>
+          <NavLink
             href="/map"
             style={{
               color: 'var(--text-secondary)',
@@ -110,8 +110,8 @@ export default function BottomBar() {
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Map
-          </Link>
-          <Link
+          </NavLink>
+          <NavLink
             href="/lootpools"
             style={{
               color: 'var(--text-secondary)',
@@ -123,7 +123,7 @@ export default function BottomBar() {
             onMouseLeave={(e) => e.currentTarget.style.color = 'var(--text-secondary)'}
           >
             Lootpools
-          </Link>
+          </NavLink>
           <a 
             href="https://discord.gg/njRpZwKVaa" 
             target="_blank" 

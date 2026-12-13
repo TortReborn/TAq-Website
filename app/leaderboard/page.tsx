@@ -10,7 +10,7 @@ import LeaderboardSkeleton from "@/components/skeletons/LeaderboardSkeleton";
 
 export default function LeaderboardPage() {
   const { authenticated, loading: sessionLoading } = useExecSession();
-  const { membersData, loading, error, refresh } = useLeaderboard();
+  const { membersData, loading, error, refresh } = useLeaderboard(authenticated);
   const [searchTerm, setSearchTerm] = useState('');
   const [timeFrame, setTimeFrame] = useState(() => {
     if (typeof window !== 'undefined') {

@@ -4,19 +4,9 @@ import Link from "next/link";
 import Image from "next/image";
 import EventTable from "@/components/EventTable";
 import EventSkeleton from "@/components/skeletons/EventSkeleton";
-import { useGraidEvent } from "@/hooks/useGraidEvent";
+import { useGraidEvent, useGraidEventSummary } from "@/hooks/useGraidEvent";
 import { formatLePayout, formatPayout, formatPoints } from "@/lib/currency";
-import type { ActiveEvent, Row } from "@/lib/graid";
 import { RAID_NAMES, RAID_SHORT_NAMES } from "@/lib/raid-constants";
-
-interface EventData {
-  event: ActiveEvent | null;
-  rows: Row[];
-  isFallback: boolean;
-  authorized: boolean;
-  highestPayout?: number;
-  totalPayout?: number;
-}
 
 function ordinal(n: number) {
   if (n >= 11 && n <= 13) return `${n}th`;
@@ -70,16 +60,22 @@ const TD_VALUE: React.CSSProperties = {
 export default function GraidEventPage() {
   const { eventData, loading, error, refresh } = useGraidEvent();
 
-  if (loading) return <EventSkeleton />;
+  const summary = useGraidEventSummary(eventData === null);
+  const eventInfo = eventData ?? summary.data;
 
-  if (error) {
+  if (!eventInfo && (loading || summary.isLoading)) return <EventSkeleton />;
+
+  if (!eventInfo && error) {
     return (
       <main style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '5rem', paddingLeft: '1rem', paddingRight: '1rem' }}>
         <div style={{ padding: '2rem', textAlign: 'center', minHeight: '50vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ fontSize: '1.125rem', color: '#ef4444', background: 'var(--bg-card)', padding: '1.5rem', borderRadius: '0.5rem', border: '1px solid #ef4444', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
             <span>Couldn't load event data. Check your connection and try again.</span>
             <button
-              onClick={() => refresh()}
+              onClick={() => {
+                void refresh();
+                void summary.mutate();
+              }}
               style={{
                 padding: '0.5rem 1.25rem',
                 borderRadius: '0.375rem',
@@ -108,9 +104,9 @@ export default function GraidEventPage() {
     );
   }
 
-  if (!eventData) return null;
+  if (!eventInfo) return null;
 
-  const { event: showEvent, rows: showRows, isFallback, authorized, highestPayout, totalPayout } = eventData as EventData;
+  const { event: showEvent, isFallback } = eventInfo;
   const isLegacy = showEvent?.rewardMode === 'legacy';
   const lePerPoint = showEvent?.lePerPoint ?? 1;
 
@@ -255,17 +251,31 @@ export default function GraidEventPage() {
           )}
         </div>
 
-        {authorized ? (
+        {!eventData && showEvent ? (
+          <section className="card graid-standings-status" aria-label="Standings">
+            {error ? (
+              <>
+                <p role="alert">Couldn't load standings.</p>
+                <button type="button" onClick={refresh}>Try Again</button>
+              </>
+            ) : (
+              <>
+                <p role="status">Loading standings…</p>
+                <div className="skeleton" aria-hidden="true" />
+              </>
+            )}
+          </section>
+        ) : eventData?.authorized ? (
           <div style={{ width: '100%', border: '3px solid var(--border-emphasis)', borderRadius: '1rem', overflow: 'hidden' }}>
             <EventTable
-              rows={showRows}
+              rows={eventData.rows}
               minPoints={isLegacy ? showEvent?.minc ?? 0 : showEvent?.minPoints ?? 0}
               valueLabel={isLegacy ? 'Completions' : 'Points'}
               minimumLabel={isLegacy ? 'completions' : 'points'}
               onRefresh={refresh}
             />
           </div>
-        ) : (
+        ) : eventData ? (
           <div className="card" style={{
             width: '100%',
             border: '3px solid var(--border-emphasis)',
@@ -300,13 +310,13 @@ export default function GraidEventPage() {
               <div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Highest payout this event</div>
                 <div style={{ fontWeight: '800', fontSize: '1.25rem', color: 'var(--text-primary)' }}>
-                  {formatLePayout(highestPayout ?? 0)}
+                  {formatLePayout(eventData.highestPayout ?? 0)}
                 </div>
               </div>
               <div>
                 <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Total payout this event</div>
                 <div style={{ fontWeight: '800', fontSize: '1.25rem', color: 'var(--text-primary)' }}>
-                  {formatLePayout(totalPayout ?? 0)}
+                  {formatLePayout(eventData.totalPayout ?? 0)}
                 </div>
               </div>
             </div>
@@ -326,7 +336,7 @@ export default function GraidEventPage() {
               Sign in with Discord
             </Link>
           </div>
-        )}
+        ) : null}
 
         <div style={{ width: '100%', paddingBottom: '2rem' }}>
           <p style={{ fontSize: '0.875rem', textAlign: 'center', color: 'var(--text-muted)', margin: 0 }}>
