@@ -57,14 +57,14 @@ export default function LeaderboardPage() {
             height={40}
             style={{ imageRendering: 'pixelated', marginBottom: '1rem' }}
           />
-          <h1 style={{
+          <h1 data-shoreline-heading style={{
             fontSize: '1.5rem',
             fontWeight: '800',
             background: 'linear-gradient(135deg, var(--color-ocean-400), var(--color-ocean-600))',
             WebkitBackgroundClip: 'text',
             WebkitTextFillColor: 'transparent',
             backgroundClip: 'text',
-            margin: '0 0 1rem',
+            margin: '0 auto 1rem',
           }}>
             Members Only
           </h1>
@@ -175,14 +175,14 @@ export default function LeaderboardPage() {
         }}>
             {/* Title Row */}
             <div style={{ textAlign: 'center' }}>
-              <h1 style={{
+              <h1 data-shoreline-heading style={{
                 fontSize: 'clamp(1.5rem, 3vw, 2.5rem)',
                 fontWeight: '800',
                 background: 'linear-gradient(135deg, var(--color-ocean-400), var(--color-ocean-600))',
                 WebkitBackgroundClip: 'text',
                 WebkitTextFillColor: 'transparent',
                 backgroundClip: 'text',
-                margin: 0,
+                margin: '0 auto',
                 letterSpacing: '-0.02em'
               }}>
                 Guild Leaderboard

@@ -1,9 +1,12 @@
 import NavLink from '@/components/NavLink';
 import Image from 'next/image';
+import { preload } from 'react-dom';
 import HomeStats from '@/components/HomeStats';
 import HomeScrollIndicator from '@/components/HomeScrollIndicator';
 
 export default function HomePage() {
+  preload('/images/home/discord-banner.1920.webp', { as: 'image', fetchPriority: 'high' });
+
   return (
     <main className="home-page">
       {/* Hero Section - Side by Side */}
@@ -22,8 +25,8 @@ export default function HomePage() {
             </div>
           </div>
           <div className="home-hero-right">
-            <h1 className="home-hero-title" data-page-enter="heading">The Aquarium</h1>
-            <p className="home-hero-description" data-page-enter="after">
+            <h1 className="home-hero-title">The Aquarium</h1>
+            <p className="home-hero-description">
               Dive into Wynncraft's most established aquatic guild! Whether it's sniping HQs,
               wiping claims, completing guild raids, participating in events, or just hanging
               out with an active, welcoming and stress-free community, there's a place for

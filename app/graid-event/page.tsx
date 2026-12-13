@@ -124,11 +124,11 @@ export default function GraidEventPage() {
 
           {showEvent ? (
             <>
-              <h1 style={{
+              <h1 data-shoreline-heading style={{
                 fontSize: 'clamp(1.5rem, 3vw, 2rem)', fontWeight: '800', textAlign: 'center',
                 background: 'linear-gradient(135deg, var(--color-ocean-400), var(--color-ocean-600))',
                 WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
-                margin: '0 0 0.75rem',
+                margin: '0 auto 0.75rem',
               }}>
                 {showEvent.title}
               </h1>
@@ -238,11 +238,11 @@ export default function GraidEventPage() {
             </>
           ) : (
             <>
-              <h1 style={{
+              <h1 data-shoreline-heading style={{
                 fontSize: 'clamp(1.5rem, 3vw, 2rem)', fontWeight: '800', textAlign: 'center',
                 background: 'linear-gradient(135deg, var(--color-ocean-400), var(--color-ocean-600))',
                 WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
-                margin: '0 0 0.5rem',
+                margin: '0 auto 0.5rem',
               }}>
                 No event to show
               </h1>

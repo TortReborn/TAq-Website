@@ -15,6 +15,7 @@ import { canEnterChronicle } from '@/lib/chronicle-gate';
 
 export default function SiteShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [entryPath, setEntryPath] = useState<string | null>(pathname);
   const router = useRouter();
   const [navigationPending, startNavigation] = useTransition();
   const [showNavigationProgress, setShowNavigationProgress] = useState(false);
@@ -24,6 +25,10 @@ export default function SiteShell({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => setShowNavigationProgress(true), 120);
     return () => clearTimeout(timer);
   }, [navigationPending]);
+
+  useEffect(() => {
+    if (entryPath !== null && entryPath !== pathname) setEntryPath(null);
+  }, [entryPath, pathname]);
 
   function navigate(href: string) {
     if (!navigationPending) setShowNavigationProgress(false);
@@ -887,7 +892,11 @@ export default function SiteShell({ children }: { children: ReactNode }) {
           {navigationPending && showNavigationProgress ? 'Loading page' : ''}
         </div>
       </nav>
-      <div className={usesFixedBg ? 'site-content site-content-with-bg' : 'site-content'} style={{ flex: '1 0 auto' }}>
+      <div
+        className={usesFixedBg ? 'site-content site-content-with-bg' : 'site-content'}
+        data-route-shoreline={pathname !== entryPath ? '' : undefined}
+        style={{ flex: '1 0 auto' }}
+      >
         <ViewAsContext.Provider value={viewAs}>
         <AnalyticsProvider>
           {children}

@@ -201,8 +201,8 @@ export default function PixiMap(props: PixiMapProps) {
       if (disposed) return;
       host!.dataset.mapRenderer = 'svg-fallback';
       host!.style.pointerEvents = 'none';
+      onRenderer(null);
       if (ready) {
-        onRenderer(null);
         handlersRef.current.onLeave();
         handlersRef.current.onHoverGuild(null, 0);
       }
