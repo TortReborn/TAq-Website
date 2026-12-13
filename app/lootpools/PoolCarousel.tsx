@@ -121,7 +121,7 @@ export default function PoolCarousel({ pools, prices, label }: { pools: WeeklyPo
   }
 
   return (
-    <section className={styles.carousel} aria-roledescription="carousel" aria-label={label}>
+    <section className={styles.carousel} data-page-enter="after" aria-roledescription="carousel" aria-label={label}>
       <div className={styles.carouselBar}>
         <NavButton direction="left" disabled={!loops} onClick={() => move(-1)} />
         <div ref={stripRef} className={styles.strip} onKeyDown={onStripKey}>

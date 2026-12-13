@@ -22,8 +22,8 @@ export default function HomePage() {
             </div>
           </div>
           <div className="home-hero-right">
-            <h1 className="home-hero-title">The Aquarium</h1>
-            <p className="home-hero-description">
+            <h1 className="home-hero-title" data-page-enter="heading">The Aquarium</h1>
+            <p className="home-hero-description" data-page-enter="after">
               Dive into Wynncraft's most established aquatic guild! Whether it's sniping HQs,
               wiping claims, completing guild raids, participating in events, or just hanging
               out with an active, welcoming and stress-free community, there's a place for

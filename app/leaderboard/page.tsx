@@ -40,7 +40,7 @@ export default function LeaderboardPage() {
         minHeight: 'calc(100vh - 80px)',
         padding: '2rem',
       }}>
-        <div style={{
+        <div data-page-enter="card" style={{
           background: 'var(--bg-card)',
           borderRadius: '1rem',
           padding: '3rem',
@@ -163,7 +163,7 @@ export default function LeaderboardPage() {
         gap: '2rem'
       }}>
         {/* Unified Header */}
-        <div style={{
+        <div data-page-enter="card" style={{
           display: 'flex',
           flexDirection: 'column',
           gap: '1rem',

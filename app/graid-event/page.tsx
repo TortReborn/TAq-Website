@@ -114,7 +114,7 @@ export default function GraidEventPage() {
     <main style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '2rem', paddingLeft: '1rem', paddingRight: '1rem' }}>
       <div style={{ maxWidth: '52rem', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1.5rem' }}>
 
-        <div className="card" style={{ width: '100%', padding: '1.5rem', border: '3px solid var(--border-emphasis)' }}>
+        <div className="card" data-page-enter="card" style={{ width: '100%', padding: '1.5rem', border: '3px solid var(--border-emphasis)' }}>
 
           {isFallback && (
             <p style={{ textAlign: 'center', color: '#ef4444', fontWeight: '700', marginBottom: '1rem', marginTop: 0 }}>
@@ -252,7 +252,7 @@ export default function GraidEventPage() {
         </div>
 
         {!eventData && showEvent ? (
-          <section className="card graid-standings-status" aria-label="Standings">
+          <section className="card graid-standings-status" data-page-enter="after" aria-label="Standings">
             {error ? (
               <>
                 <p role="alert">Couldn't load standings.</p>
@@ -266,7 +266,7 @@ export default function GraidEventPage() {
             )}
           </section>
         ) : eventData?.authorized ? (
-          <div style={{ width: '100%', border: '3px solid var(--border-emphasis)', borderRadius: '1rem', overflow: 'hidden' }}>
+          <div data-page-enter="after" style={{ width: '100%', border: '3px solid var(--border-emphasis)', borderRadius: '1rem', overflow: 'hidden' }}>
             <EventTable
               rows={eventData.rows}
               minPoints={isLegacy ? showEvent?.minc ?? 0 : showEvent?.minPoints ?? 0}
@@ -276,7 +276,7 @@ export default function GraidEventPage() {
             />
           </div>
         ) : eventData ? (
-          <div className="card" style={{
+          <div className="card" data-page-enter="after" style={{
             width: '100%',
             border: '3px solid var(--border-emphasis)',
             borderRadius: '1rem',

@@ -99,7 +99,7 @@ export default function MembersPage() {
           justifyContent: 'center'
         }}>
           {/* Unified Header */}
-          <div className="members-header-container" style={{
+          <div className="members-header-container" data-page-enter="card" style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

@@ -45,7 +45,7 @@ export default function LootpoolsPage() {
   const viewport = useSyncExternalStore(subscribeToViewport, readViewport, () => SERVER_VIEWPORT);
   return (
     <div className={shell.page}>
-      <header className={shell.header}>
+      <header className={shell.header} data-page-enter="heading">
         <ResetPanel mode={mode} />
         <h1 className={shell.title}>Weekly Lootpools</h1>
         <LootModeSwitch value={mode} onChange={setMode} />
