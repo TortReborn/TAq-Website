@@ -6,7 +6,7 @@ import {
   formatHeldDuration, heldLabelMetrics, outlineBucket, OUTLINE_STYLES,
   RESOURCE_SHADE_ALPHA, TERRITORY_SHADE_ALPHA, TERRITORY_STROKE_INSET, TERRITORY_STROKE_WIDTH,
   territoryGuildColor, territoryLabelMetrics, territoryResourceColors, territoryResourceSections,
-  headquartersIconWidth, productionIcons, productionIconLayout, TERRITORY_HIGHLIGHTS, HQ_ICON, type MapIcon,
+  headquartersLabelLayout, productionIcons, productionIconLayout, TERRITORY_HIGHLIGHTS, HQ_ICON, HQ_ICON_HEIGHT_RATIO, type MapIcon,
 } from '@/lib/territory-visuals';
 
 export interface MapTerritoryEntry {
@@ -98,7 +98,7 @@ function makeTerritoryLabels(entry: MapTerritoryEntry, fontName: string): Territ
   const centerY = (insetTop + insetBottom) / 2;
   const prefix = !entry.territory.hq && entry.territory.guild.prefix ? makeLabel(entry.territory.guild.prefix, fontName) : null;
   const acquired = Date.parse(entry.territory.acquired);
-  const timer = prefix ? makeLabel('', fontName) : null;
+  const timer = entry.territory.hq || prefix ? makeLabel('', fontName) : null;
   if (prefix) {
     prefix.position.set(centerX, centerY);
     group.addChild(prefix);
@@ -161,13 +161,16 @@ function updateLabels(label: TerritoryLabels, zoom: number, now: number, showNam
   const hasTimer = !!timer && showNames && Number.isFinite(label.acquired) && zoom >= 0.3;
   if (prefix) prefix.visible = showNames;
   const nowSeconds = Math.floor(now / 1000);
-  if (timer) timer.visible = hasTimer;
   if (hasTimer && nowSeconds !== label.lastTextTime) {
     label.lastTextTime = nowSeconds;
     const { text, color } = formatHeldDuration(label.acquired, now);
     if (timer.text.length !== text.length) label.lastLayoutZoom = 0;
     timer.text = text;
     timer.tint = color || '#ffffff';
+  } else if (timer?.text && !hasTimer) {
+    timer.text = '';
+    label.lastTextTime = -1;
+    label.lastLayoutZoom = 0;
   }
   if (label.lastLayoutZoom === zoom) return;
   label.lastLayoutZoom = zoom;
@@ -181,16 +184,22 @@ function updateLabels(label: TerritoryLabels, zoom: number, now: number, showNam
       insetTop + icons.margin + Math.floor(index / icons.columns) * icons.size);
     sprite.setSize(icons.size, icons.size);
   });
-  if (hasTimer && timer.text) {
-    const { timerY, timerFontSize } = heldLabelMetrics(metrics, entry.territory.guild.prefix, timer.text, zoom, centerY, insetBottom);
-    timer.position.y = timerY;
-    timer.scale.set(timerFontSize / FONT_SIZE);
+  const timerText = timer?.text ?? '';
+  const headquarters = entry.territory.hq ? headquartersLabelLayout(width, height, zoom, centerY, timerText) : null;
+  if (timer) {
+    const layout = headquarters ? headquarters.timer : timerText
+      ? heldLabelMetrics(metrics, entry.territory.guild.prefix, timerText, zoom, centerY, insetBottom) : null;
+    timer.visible = !!layout;
+    if (layout) {
+      timer.position.y = layout.timerY;
+      timer.scale.set(layout.timerFontSize / FONT_SIZE);
+    }
   }
-  if (hq) {
-    const size = headquartersIconWidth(width, height, zoom);
+  if (hq && headquarters) {
+    const size = headquarters.iconWidth;
     hq.visible = size * zoom >= 5;
-    hq.position.set(insetLeft + width / 2, centerY);
-    hq.setSize(size, size * 13 / 16);
+    hq.position.set(insetLeft + width / 2, headquarters.iconY);
+    hq.setSize(size, size * HQ_ICON_HEIGHT_RATIO);
   }
 }
 

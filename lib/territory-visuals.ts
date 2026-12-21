@@ -13,6 +13,7 @@ export const TERRITORY_HIGHLIGHTS = {
 
 export const MAP_ICON_DIRECTORY = '/images/map/icons';
 export const HQ_ICON = 'guild-headquarters';
+export const HQ_ICON_HEIGHT_RATIO = 13 / 16;
 const MATERIAL_ICONS = { ore: 'ore', wood: 'wood', fish: 'fish', crops: 'crop' } as const;
 export const MAP_ICONS = [HQ_ICON, 'emerald', 'rainbow', 'maltic', ...Object.values(MATERIAL_ICONS)] as const;
 export type MapIcon = typeof MAP_ICONS[number];
@@ -41,7 +42,7 @@ export function productionIconLayout(width: number, height: number, zoom: number
 }
 
 export function headquartersIconWidth(width: number, height: number, zoom: number) {
-  return Math.max(0, Math.min(Math.min(32, 20 + zoom * 8) / zoom, width - 2 / zoom, (height - 2 / zoom) * 16 / 13));
+  return Math.max(0, Math.min(Math.min(32, 20 + zoom * 8) / zoom, width - 2 / zoom, (height - 2 / zoom) / HQ_ICON_HEIGHT_RATIO));
 }
 
 export const RESOURCE_COLORS = {
@@ -178,6 +179,30 @@ function maxFontForConstraints(
   let fB = maxH - 2 * strokeCap;
   if (maxW !== null) fB = Math.min(fB, (maxW - strokeCap) / charW);
   return Math.max(fA, fB > 4 * strokeCap ? fB : 0);
+}
+
+export function headquartersLabelLayout(width: number, height: number, zoom: number, centerY: number, timerText: string) {
+  const iconWidth = headquartersIconWidth(width, height, zoom);
+  const gap = 2 / zoom;
+  const availableHeight = height - 4 / zoom - gap;
+  const strokeCap = Math.max(1, Math.min(5 / zoom, 5 / 0.45));
+  const timerFontSize = timerText ? Math.min(24 / zoom, maxFontForConstraints(
+    width - 4 / zoom, availableHeight * 0.4, strokeCap, timerText.length * 0.75,
+  )) : 0;
+  if (timerFontSize * zoom < 6) return { iconWidth, iconY: centerY, timer: null };
+
+  const estTimerStroke = Math.min(timerFontSize * 0.25, strokeCap);
+  const timerHeight = timerFontSize + 2 * estTimerStroke;
+  const fittedIconWidth = Math.min(iconWidth, (availableHeight - timerHeight) / HQ_ICON_HEIGHT_RATIO);
+  return {
+    iconWidth: fittedIconWidth,
+    iconY: centerY - (gap + timerHeight) / 2,
+    timer: {
+      timerY: centerY + (fittedIconWidth * HQ_ICON_HEIGHT_RATIO + gap) / 2,
+      timerFontSize,
+      estTimerStroke,
+    },
+  };
 }
 
 export function territoryLabelMetrics(width: number, height: number, prefix: string, zoom: number) {
