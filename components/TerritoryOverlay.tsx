@@ -7,7 +7,7 @@ import {
   TERRITORY_STROKE_WIDTH as STROKE_WIDTH, TERRITORY_STROKE_INSET as STROKE_INSET,
   TERRITORY_LABEL_FONT, OUTLINE_STYLES, outlineBucket, formatHeldDuration, territoryGuildColor,
   territoryLabelMetrics, heldLabelMetrics, territoryResourceColors, territoryResourceSections, RESOURCE_SHADE_ALPHA,
-  headquartersIconWidth, productionIcons, productionIconLayout, HQ_ICON, MAP_ICON_DIRECTORY, TERRITORY_HIGHLIGHTS,
+  headquartersLabelLayout, productionIcons, productionIconLayout, HQ_ICON, HQ_ICON_HEIGHT_RATIO, MAP_ICON_DIRECTORY, TERRITORY_HIGHLIGHTS,
 } from "@/lib/territory-visuals";
 
 interface TerritoryOverlayProps {
@@ -137,9 +137,10 @@ function TerritoryOverlay({
   const { topLeft, bottomRight, points } = geometry;
   const width = bottomRight[0] - topLeft[0];
   const height = bottomRight[1] - topLeft[1];
+  const centerX = topLeft[0] + width / 2;
+  const centerY = topLeft[1] + height / 2;
   const icons = useMemo(() => productionIcons(name, verboseData), [name, verboseData]);
   const iconLayout = productionIconLayout(width, height, zoom, icons.length);
-  const hqWidth = territory.hq ? headquartersIconWidth(width, height, zoom) : 0;
   const highlight = selected ? TERRITORY_HIGHLIGHTS.selected : hovered ? TERRITORY_HIGHLIGHTS.hover : null;
 
   const resourceFillData = useMemo(() => showResourceOutlines
@@ -149,7 +150,7 @@ function TerritoryOverlay({
   // Shared-clock time state: outline bucket + held-duration text/color.
   // Only re-renders this overlay when the derived snapshot string changes.
   const acquiredMs = Date.parse(territory.acquired);
-  const needTimer = showGuildNames && !territory.hq && !!territory.guild.prefix && zoom >= 0.3 && Number.isFinite(acquiredMs);
+  const needTimer = showGuildNames && (territory.hq || !!territory.guild.prefix) && zoom >= 0.3 && Number.isFinite(acquiredMs);
   const needOutline = showTimeOutlines && Date.now() - acquiredMs < 600_000;
   const timeSnapshot = useSyncExternalStore(
     needTimer || needOutline ? subscribeClock : subscribeStaticTerritory,
@@ -164,10 +165,11 @@ function TerritoryOverlay({
 
   // SVG overlay positioned absolutely over the map
   // Dynamically size the guild tag so it fits inside the territory box
-  const labelMetrics = territoryLabelMetrics(
-    bottomRight[0] - topLeft[0], bottomRight[1] - topLeft[1], territory.guild.prefix, zoom,
-  );
+  const labelMetrics = territoryLabelMetrics(width, height, territory.guild.prefix, zoom);
   const { fontSize, prefixStrokeCap } = labelMetrics;
+  const headquarters = territory.hq ? headquartersLabelLayout(width, height, zoom, centerY, timerText) : null;
+  const timer = headquarters ? headquarters.timer : timerText
+    ? heldLabelMetrics(labelMetrics, territory.guild.prefix, timerText, zoom, centerY, bottomRight[1]) : null;
 
   return (
     <g data-territory-name={name} data-highlight={selected ? "selected" : hovered ? "hover" : undefined}>
@@ -246,64 +248,57 @@ function TerritoryOverlay({
           width={iconLayout.size} height={iconLayout.size} pointerEvents="none" style={{ imageRendering: 'pixelated' }} />
       ))}
       {showGuildNames && !territory.hq && territory.guild.prefix && (
-        <>
-          <text
-            strokeLinejoin="round"
-            x={(topLeft[0] + bottomRight[0]) / 2}
-            y={(topLeft[1] + bottomRight[1]) / 2}
-            textAnchor="middle"
-            alignmentBaseline="middle"
-            fontSize={fontSize}
-            fontWeight="bold"
-            fill="#fff"
-            pointerEvents="none"
-            stroke="#000"
-            strokeWidth={Math.min(fontSize * 0.25, prefixStrokeCap)}
-            style={{
-              fontFamily: TERRITORY_LABEL_FONT,
-              letterSpacing: '2px',
-              paintOrder: 'stroke fill',
-              textRendering: 'geometricPrecision',
-              shapeRendering: 'geometricPrecision',
-            }}
-          >
-            {territory.guild.prefix}
-          </text>
-          {needTimer && timerText && (() => {
-            const { timerY, timerFontSize, estTimerStroke } = heldLabelMetrics(
-              labelMetrics, territory.guild.prefix, timerText, zoom, (topLeft[1] + bottomRight[1]) / 2, bottomRight[1],
-            );
-            return (
-              <text
-                x={(topLeft[0] + bottomRight[0]) / 2}
-                y={timerY}
-                textAnchor="middle"
-                alignmentBaseline="middle"
-                fontSize={timerFontSize}
-                fontWeight="bold"
-                fill={timerColor}
-                pointerEvents="none"
-                stroke="#000"
-                strokeWidth={estTimerStroke}
-                style={{
-                  fontFamily: TERRITORY_LABEL_FONT,
-                  letterSpacing: '1px',
-                  paintOrder: 'stroke fill',
-                  textRendering: 'geometricPrecision',
-                  shapeRendering: 'geometricPrecision',
-                }}
-              >
-                {timerText}
-              </text>
-            );
-          })()}
-        </>
+        <text
+          strokeLinejoin="round"
+          x={centerX}
+          y={centerY}
+          textAnchor="middle"
+          alignmentBaseline="middle"
+          fontSize={fontSize}
+          fontWeight="bold"
+          fill="#fff"
+          pointerEvents="none"
+          stroke="#000"
+          strokeWidth={Math.min(fontSize * 0.25, prefixStrokeCap)}
+          style={{
+            fontFamily: TERRITORY_LABEL_FONT,
+            letterSpacing: '2px',
+            paintOrder: 'stroke fill',
+            textRendering: 'geometricPrecision',
+            shapeRendering: 'geometricPrecision',
+          }}
+        >
+          {territory.guild.prefix}
+        </text>
       )}
-      {hqWidth * zoom >= 5 && (
+      {timer && (
+        <text
+          x={centerX}
+          y={timer.timerY}
+          textAnchor="middle"
+          alignmentBaseline="middle"
+          fontSize={timer.timerFontSize}
+          fontWeight="bold"
+          fill={timerColor}
+          pointerEvents="none"
+          stroke="#000"
+          strokeWidth={timer.estTimerStroke}
+          style={{
+            fontFamily: TERRITORY_LABEL_FONT,
+            letterSpacing: '1px',
+            paintOrder: 'stroke fill',
+            textRendering: 'geometricPrecision',
+            shapeRendering: 'geometricPrecision',
+          }}
+        >
+          {timerText}
+        </text>
+      )}
+      {headquarters && headquarters.iconWidth * zoom >= 5 && (
         <image data-hq-icon href={`${MAP_ICON_DIRECTORY}/${HQ_ICON}.png`}
-          x={topLeft[0] + (width - hqWidth) / 2}
-          y={topLeft[1] + (height - hqWidth * 13 / 16) / 2}
-          width={hqWidth} height={hqWidth * 13 / 16} pointerEvents="none" style={{ imageRendering: 'pixelated' }} />
+          x={centerX - headquarters.iconWidth / 2}
+          y={headquarters.iconY - headquarters.iconWidth * HQ_ICON_HEIGHT_RATIO / 2}
+          width={headquarters.iconWidth} height={headquarters.iconWidth * HQ_ICON_HEIGHT_RATIO} pointerEvents="none" style={{ imageRendering: 'pixelated' }} />
       )}
     </g>
   );

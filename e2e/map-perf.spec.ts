@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { captureConsole, waitForLiveTerritories } from './helpers';
 import { readFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { coordToPixel } from '../lib/utils';
 
 const MAP_IMAGE_PATH = '/images/map/fruma_map.v3.webp';
@@ -328,10 +329,11 @@ test.describe('map page — performance budgets', () => {
     test(`territory inspection, production and highlights work with ${renderer}`, async ({ page }) => {
       if (renderer === 'pixi') await skipWithoutWebGL2(page);
       await stubMapData(page);
+      await page.clock.setFixedTime(new Date('2026-11-18T00:00:00Z'));
       await page.addInitScript(theme => localStorage.setItem('theme', theme), renderer === 'pixi' ? 'dark' : 'light');
       await page.route('**/api/territories', route => route.fulfill({ json: {
         Detlas: {
-          ...territories.Detlas, hq: true, treasury: 'HIGH', defences: 'VERY_HIGH',
+          ...territories.Detlas, acquired: '2026-11-17T23:15:28Z', hq: true, treasury: 'HIGH', defences: 'VERY_HIGH',
           resources: [
             { type: 'EMERALD', baseGeneration: 18000, generation: 21600, stored: 0, limit: 5000 },
             { type: 'ORE', baseGeneration: 3600, generation: 0, stored: 0, limit: 5000 },
@@ -349,10 +351,25 @@ test.describe('map page — performance budgets', () => {
         await expect(map.getByText(/^The Aquarium \[/)).toBeVisible();
       } else {
         await expect(tile.locator('[data-hq-icon]')).toBeVisible();
+        const timer = tile.getByText('44m32s', { exact: true });
+        await expect(timer).toBeVisible();
+        await expect(timer).toHaveAttribute('fill', '#e57373');
         await expect(tile.locator('[data-production-icon="emerald"]')).toBeVisible();
       }
       const box = (await map.boundingBox())!;
       const position = { x: box.x + center.x, y: box.y + center.y };
+      if (renderer === 'pixi') {
+        const timerClip = { x: position.x - 35, y: position.y, width: 70, height: 35 };
+        await expect.poll(async () => {
+          const pixels = await sharp(await page.screenshot({ clip: timerClip })).removeAlpha().raw().toBuffer();
+          let timerPixels = 0;
+          for (let i = 0; i < pixels.length; i += 3) {
+            if (Math.abs(pixels[i] - 229) < 30 && Math.abs(pixels[i + 1] - 115) < 20 &&
+                Math.abs(pixels[i + 2] - 115) < 20) timerPixels++;
+          }
+          return timerPixels;
+        }).toBeGreaterThan(10);
+      }
       const clip = { x: position.x - 18, y: position.y + 12, width: 4, height: 4 };
       const withoutHighlight = await page.screenshot({ clip });
       await page.mouse.move(position.x, position.y);
