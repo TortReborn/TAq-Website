@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireExecSession, isNarwhalRank } from '@/lib/exec-auth';
 import { getPool } from '@/lib/db';
 import { RANK_HIERARCHY, PROMO_VISIBILITY_RANK_THRESHOLD_IDX, PROMO_VISIBILITY_MIN_VIEWER_IDX } from '@/lib/rank-constants';
-import { loadPromotionTargets, promotionTarget, requiresGuildMembership } from '@/lib/promotion-targets';
+import { loadPromotionTargets, promotionTarget, requiresGuildMembership, suggestedPromotionRank } from '@/lib/promotion-targets';
 import simpleDatabaseCache from '@/lib/db-cache-simple';
 import { counterDelta } from '@/lib/counter-delta';
 
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       ),
       // Promo suggestions (with discord_id from discord_links)
       pool.query(
-        `SELECT ps.id, ps.uuid, ps.ign, ps.current_rank, ps.suggested_by_ign, ps.created_at, ps.reason,
+        `SELECT ps.id, ps.uuid, ps.ign, ps.current_rank, ps.suggested_by_ign, ps.created_at, ps.reason, ps.rank_steps,
                 dl.discord_id
          FROM promo_suggestions ps
          LEFT JOIN LATERAL (
@@ -122,6 +122,8 @@ export async function GET(request: NextRequest) {
       uuid: row.uuid,
       ign: row.ign,
       currentRank: row.current_rank,
+      rankSteps: row.rank_steps,
+      newRank: suggestedPromotionRank(row.current_rank, row.rank_steps),
       suggestedByIgn: row.suggested_by_ign,
       createdAt: row.created_at,
       discordId: row.discord_id || null,

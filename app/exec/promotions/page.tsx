@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useMemo, useRef, useEffect } from 'react';
-import { useExecPromotions } from '@/hooks/useExecPromotions';
+import { useExecPromotions, type GuildMember, type PromoSuggestion } from '@/hooks/useExecPromotions';
 import { useExecSession } from '@/hooks/useExecSession';
 import { RANK_HIERARCHY, RANK_ORDER, getRankColor, PROMO_VISIBILITY_RANK_THRESHOLD_IDX, PROMO_VISIBILITY_MIN_VIEWER_IDX } from '@/lib/rank-constants';
-import { splitStagedByMembership } from '@/lib/promotion-targets';
+import { splitStagedByMembership, suggestedPromotionRank, type PromotionRankSteps } from '@/lib/promotion-targets';
 
 type Honorific = 'honored_fish' | 'retired_chief';
 const HONORIFIC_LABELS: Record<Honorific, string> = { honored_fish: 'Honored Fish', retired_chief: 'Retired Chief' };
@@ -67,12 +67,12 @@ export default function ExecPromotionsPage() {
   const [copied, setCopied] = useState(false);
   const [suggestingUuid, setSuggestingUuid] = useState<string | null>(null);
   const [suggestReason, setSuggestReason] = useState('');
-  const suggestInputRef = useRef<HTMLInputElement>(null);
+  const [suggestRankSteps, setSuggestRankSteps] = useState<PromotionRankSteps>(1);
+  const [savingSuggestion, setSavingSuggestion] = useState(false);
+  const suggestRankRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
-    if (suggestingUuid && suggestInputRef.current) {
-      suggestInputRef.current.focus();
-    }
+    if (suggestingUuid) suggestRankRef.current?.focus();
   }, [suggestingUuid]);
 
   // Unstage anyone who left the guild. An empty list means the roster hasn't
@@ -103,7 +103,8 @@ export default function ExecPromotionsPage() {
   }, [promoSuggestions, userRankIdx]);
 
   // Suggested UUIDs for showing suggested status
-  const suggestedUuids = useMemo(() => new Set(visibleSuggestions.map(s => s.uuid)), [visibleSuggestions]);
+  const suggestionsByUuid = useMemo(() => new Map(visibleSuggestions.map(s => [s.uuid, s])), [visibleSuggestions]);
+  const memberRanksByUuid = useMemo(() => new Map(members.map(m => [m.uuid, m.rank])), [members]);
 
   // Only show members with a rank lower than the user's
   const managableMembers = useMemo(() => {
@@ -254,18 +255,34 @@ export default function ExecPromotionsPage() {
     }
   };
 
+  const handleSuggest = async (member: GuildMember, rankSteps: PromotionRankSteps) => {
+    setSavingSuggestion(true);
+    setActionError(null);
+    try {
+      await suggestPromotion(member.uuid, member.rank, rankSteps, suggestReason.trim() || undefined);
+      setSuggestingUuid(null);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'Failed to suggest promotion');
+    } finally {
+      setSavingSuggestion(false);
+    }
+  };
+
+  const canStageSuggestion = (suggestion: PromoSuggestion) =>
+    suggestion.newRank !== null &&
+    RANK_HIERARCHY.indexOf(suggestion.newRank) < userRankIdx &&
+    memberRanksByUuid.get(suggestion.uuid) === suggestion.currentRank &&
+    !stagedUuids.has(suggestion.uuid) && !pendingUuids.has(suggestion.uuid);
+
   const handleStageAll = () => {
     setActionError(null);
     for (const suggestion of visibleSuggestions) {
-      if (stagedUuids.has(suggestion.uuid) || pendingUuids.has(suggestion.uuid)) continue;
-      const nextRankIdx = RANK_HIERARCHY.indexOf(suggestion.currentRank) + 1;
-      if (nextRankIdx >= RANK_HIERARCHY.length) continue;
-      const nextRank = RANK_HIERARCHY[nextRankIdx];
+      if (!canStageSuggestion(suggestion)) continue;
       stageAction({
         uuid: suggestion.uuid,
         ign: suggestion.ign,
         currentRank: suggestion.currentRank,
-        newRank: nextRank,
+        newRank: suggestion.newRank,
         actionType: 'promote',
         discordId: suggestion.discordId,
       });
@@ -485,9 +502,16 @@ export default function ExecPromotionsPage() {
                   {filteredMembers.map((member, idx) => {
                     const isPending = pendingUuids.has(member.uuid);
                     const isStaged = stagedUuids.has(member.uuid);
-                    const isSuggested = suggestedUuids.has(member.uuid);
+                    const suggestion = suggestionsByUuid.get(member.uuid);
+                    const suggestedSteps = suggestion?.currentRank === member.rank ? suggestion.rankSteps : 0;
+                    const singleRank = suggestedPromotionRank(member.rank, 1);
+                    const doubleRank = suggestedPromotionRank(member.rank, 2);
                     const currentIdx = RANK_HIERARCHY.indexOf(member.rank);
-                    const maxPromoteIdx = userRankIdx - 1;
+                    const promoteRank = suggestedSteps ? suggestion?.newRank : singleRank;
+                    const canSuggest = Boolean(suggestedSteps === 0 && singleRank || suggestedSteps < 2 && doubleRank)
+                      && (userRankIdx >= PROMO_VISIBILITY_MIN_VIEWER_IDX || currentIdx < PROMO_VISIBILITY_RANK_THRESHOLD_IDX);
+                    const showSuggestForm = canSuggest && suggestingUuid === member.uuid;
+                    const rankSteps = suggestedSteps ? 2 : suggestRankSteps;
                     const isOdd = idx % 2 === 1;
                     return (
                       <tr key={member.uuid} className="promo-row" style={{
@@ -508,13 +532,13 @@ export default function ExecPromotionsPage() {
                         <td style={{ padding: '0.425rem 0.64rem', whiteSpace: 'nowrap' }}>
                           {!isPending && !isStaged && member.rank && (
                             <div style={{ display: 'flex', gap: '0.21rem' }}>
-                              {currentIdx < maxPromoteIdx && (
+                              {promoteRank && RANK_HIERARCHY.indexOf(promoteRank) < userRankIdx && (
                                 <button
-                                  onClick={() => handleSingleStage(member.uuid, member.ign, member.rank, RANK_HIERARCHY[currentIdx + 1], 'promote', member.discordId)}
-                                  title={`Promote to ${RANK_HIERARCHY[currentIdx + 1]}`}
+                                  onClick={() => handleSingleStage(member.uuid, member.ign, member.rank, promoteRank, 'promote', member.discordId)}
+                                  title={`Promote to ${promoteRank}`}
                                   style={{ ...btnStyle, background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
                                 >
-                                  Promote
+                                  {suggestedSteps === 2 ? `Promote to ${promoteRank}` : 'Promote'}
                                 </button>
                               )}
                               {currentIdx > 0 && (
@@ -533,59 +557,74 @@ export default function ExecPromotionsPage() {
                               >
                                 Remove
                               </button>
-                              {!isSuggested && (userRankIdx >= PROMO_VISIBILITY_MIN_VIEWER_IDX || RANK_HIERARCHY.indexOf(member.rank) < PROMO_VISIBILITY_RANK_THRESHOLD_IDX) && (
-                                suggestingUuid === member.uuid ? (
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.21rem' }}>
-                                    <div style={{ position: 'relative' }}>
-                                      <input
-                                        ref={suggestInputRef}
-                                        type="text"
-                                        value={suggestReason}
-                                        onChange={(e) => setSuggestReason(e.target.value.slice(0, 50))}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') {
-                                            suggestPromotion(member.uuid, member.ign, member.rank, suggestReason.trim() || undefined);
-                                            setSuggestingUuid(null);
-                                            setSuggestReason('');
-                                          } else if (e.key === 'Escape') {
-                                            setSuggestingUuid(null);
-                                            setSuggestReason('');
-                                          }
-                                        }}
-                                        placeholder="Reason (optional)"
-                                        maxLength={50}
-                                        style={{
-                                          background: 'var(--bg-primary)', border: '1px solid var(--border-card)',
-                                          borderRadius: '0.21rem', padding: '0.12rem 2.2rem 0.12rem 0.25rem', fontSize: '0.6rem',
-                                          color: 'var(--text-primary)', width: '120px', outline: 'none',
-                                        }}
-                                      />
-                                      <span style={{ position: 'absolute', right: '0.25rem', top: '50%', transform: 'translateY(-50%)', fontSize: '0.5rem', color: suggestReason.length >= 50 ? '#ef4444' : 'var(--text-secondary)', pointerEvents: 'none' }}>
-                                        {suggestReason.length}/50
-                                      </span>
-                                    </div>
-                                    <button
-                                      onClick={() => {
-                                        suggestPromotion(member.uuid, member.ign, member.rank, suggestReason.trim() || undefined);
-                                        setSuggestingUuid(null);
-                                        setSuggestReason('');
-                                      }}
-                                      style={{ ...btnStyle, background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
-                                    >
-                                      Confirm
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    onClick={() => { setSuggestingUuid(member.uuid); setSuggestReason(''); }}
-                                    title="Add to promo list"
-                                    style={{ ...btnStyle, background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
-                                  >
-                                    Suggest
-                                  </button>
-                                )
+                              {canSuggest && !showSuggestForm && (
+                                <button
+                                  onClick={() => {
+                                    setSuggestingUuid(member.uuid);
+                                    setSuggestRankSteps(suggestedSteps ? 2 : 1);
+                                    setSuggestReason('');
+                                    setActionError(null);
+                                  }}
+                                  disabled={savingSuggestion}
+                                  style={{ ...btnStyle, background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
+                                >
+                                  {suggestedSteps ? 'Suggest Double' : 'Suggest'}
+                                </button>
                               )}
                             </div>
+                          )}
+                          {!isPending && !isStaged && showSuggestForm && (
+                            <form
+                              onSubmit={e => { e.preventDefault(); void handleSuggest(member, rankSteps); }}
+                              onKeyDown={e => { if (e.key === 'Escape' && !savingSuggestion) setSuggestingUuid(null); }}
+                              style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.21rem', marginTop: '0.32rem' }}
+                            >
+                              <select
+                                ref={suggestRankRef}
+                                aria-label={`Suggested rank for ${member.ign}`}
+                                value={rankSteps}
+                                onChange={e => setSuggestRankSteps(e.target.value === '2' ? 2 : 1)}
+                                disabled={savingSuggestion}
+                                style={{ ...inputStyle, fontSize: '0.6rem', padding: '0.12rem 0.25rem', outline: undefined }}
+                              >
+                                {!suggestedSteps && singleRank && <option value={1}>Single promo → {singleRank}</option>}
+                                {doubleRank && <option value={2}>Double promo → {doubleRank}</option>}
+                              </select>
+                              <div style={{ position: 'relative' }}>
+                                <input
+                                  type="text"
+                                  aria-label="Suggestion reason (optional)"
+                                  value={suggestReason}
+                                  onChange={e => setSuggestReason(e.target.value)}
+                                  disabled={savingSuggestion}
+                                  placeholder="Reason (optional)"
+                                  maxLength={50}
+                                  style={{
+                                    background: 'var(--bg-primary)', border: '1px solid var(--border-card)',
+                                    borderRadius: '0.21rem', padding: '0.12rem 2.2rem 0.12rem 0.25rem', fontSize: '0.6rem',
+                                    color: 'var(--text-primary)', width: '120px',
+                                  }}
+                                />
+                                <span style={{ position: 'absolute', right: '0.25rem', top: '50%', transform: 'translateY(-50%)', fontSize: '0.5rem', color: suggestReason.length >= 50 ? '#ef4444' : 'var(--text-secondary)', pointerEvents: 'none' }}>
+                                  {suggestReason.length}/50
+                                </span>
+                              </div>
+                              <button
+                                type="submit"
+                                disabled={savingSuggestion}
+                                style={{ ...btnStyle, background: 'rgba(168, 85, 247, 0.1)', color: '#a855f7', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
+                              >
+                                {savingSuggestion ? 'Saving…' : 'Confirm'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSuggestingUuid(null)}
+                                disabled={savingSuggestion}
+                                style={{ ...btnStyle, background: 'transparent', color: 'var(--text-secondary)', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}
+                              >
+                                Cancel
+                              </button>
+                            </form>
                           )}
                         </td>
                         <td style={{ padding: '0.425rem 0.64rem', fontSize: '0.72rem', color: 'var(--text-primary)', fontWeight: '500' }}>
@@ -593,7 +632,7 @@ export default function ExecPromotionsPage() {
                           <HonorificBadges honorifics={member.honorifics} />
                           {isPending && <span style={{ fontSize: '0.6rem', color: '#f59e0b', marginLeft: '0.425rem' }}>Queued</span>}
                           {isStaged && <span style={{ fontSize: '0.6rem', color: 'var(--color-ocean-400)', marginLeft: '0.425rem' }}>Staged</span>}
-                          {isSuggested && !isStaged && <span style={{ fontSize: '0.6rem', color: '#a855f7', marginLeft: '0.425rem' }}>Suggested</span>}
+                          {suggestedSteps > 0 && !isStaged && <span style={{ fontSize: '0.6rem', color: '#a855f7', marginLeft: '0.425rem' }}>Suggested</span>}
                         </td>
                         <td style={{ padding: '0.425rem 0.64rem', fontSize: '0.68rem', color: getRankColor(member.rank), fontWeight: '600' }}>
                           {member.rank || '\u2014'}
@@ -640,7 +679,7 @@ export default function ExecPromotionsPage() {
                   </span>
                 )}
               </h2>
-              {visibleSuggestions.length > 0 && (
+              {visibleSuggestions.some(canStageSuggestion) && (
                 <button
                   onClick={handleStageAll}
                   style={{ ...btnStyle, background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', padding: '0.21rem 0.425rem', fontSize: '0.6rem' }}
@@ -657,8 +696,7 @@ export default function ExecPromotionsPage() {
                 </p>
               ) : (
                 visibleSuggestions.map(suggestion => {
-                  const nextRankIdx = RANK_HIERARCHY.indexOf(suggestion.currentRank) + 1;
-                  const nextRank = nextRankIdx < RANK_HIERARCHY.length ? RANK_HIERARCHY[nextRankIdx] : null;
+                  const nextRank = suggestion.newRank;
                   return (
                   <div key={suggestion.id} style={{
                     padding: '0.53rem', borderRadius: '0.425rem', background: 'var(--bg-primary)',
@@ -686,7 +724,7 @@ export default function ExecPromotionsPage() {
                         )}
                       </div>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.21rem' }}>
-                        {nextRank && !stagedUuids.has(suggestion.uuid) && !pendingUuids.has(suggestion.uuid) && (
+                        {canStageSuggestion(suggestion) && (
                           <button
                             onClick={() => handleSingleStage(suggestion.uuid, suggestion.ign, suggestion.currentRank, nextRank, 'promote', suggestion.discordId)}
                             style={{ ...btnStyle, background: 'rgba(34, 197, 94, 0.1)', color: '#22c55e', padding: '0.17rem 0.34rem', fontSize: '0.6rem' }}

@@ -1,4 +1,12 @@
 import type { Pool, PoolClient } from 'pg';
+import { RANK_HIERARCHY } from '@/lib/rank-constants';
+
+export type PromotionRankSteps = 1 | 2;
+
+export function suggestedPromotionRank(currentRank: string, rankSteps: PromotionRankSteps): string | null {
+  const index = RANK_HIERARCHY.indexOf(currentRank);
+  return index < 0 ? null : RANK_HIERARCHY[index + rankSteps] ?? null;
+}
 
 export interface PromotionTarget {
   rank: string | null;

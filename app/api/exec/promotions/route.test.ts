@@ -17,10 +17,11 @@ vi.mock('@/lib/db', () => ({
     connect: async () => ({ query: mocks.clientQuery, release: vi.fn() }),
   }),
 }));
-vi.mock('@/lib/db-cache-simple', () => ({ default: {} }));
+vi.mock('@/lib/db-cache-simple', () => ({ default: { getPlayerActivitySnapshots: async () => ({}) } }));
 
-import { POST } from './route';
+import { GET, POST } from './route';
 import { POST as BULK } from './bulk/route';
+import { POST as SUGGEST } from './suggest/route';
 import { splitStagedByMembership } from '@/lib/promotion-targets';
 
 const UUID = '11111111-1111-4111-8111-111111111111';
@@ -71,6 +72,16 @@ describe.each([
     expect(inserts(writer)).toHaveLength(1);
   });
 
+  it('queues an Angler double promotion directly to Hammerhead', async () => {
+    mocks.session.mockResolvedValue({ discord_id: '1', ign: 'Queuer', rank: 'Sailfish' });
+    mockTargets({ uuid: UUID, rank: 'Angler', ign: 'FromDatabase', in_guild: true });
+
+    const response = await send(entry({ currentRank: 'Angler', newRank: 'Hammerhead' }));
+
+    expect(response.status).toBe(200);
+    expect(inserts(writer)[0][1].slice(2, 5)).toEqual(['Angler', 'Hammerhead', 'promote']);
+  });
+
   it('allows a demotion', async () => {
     mocks.query.mockImplementation(async (sql: string) =>
       String(sql).includes('FROM discord_links')
@@ -114,6 +125,68 @@ function mockTargets(...rows: object[]) {
     String(sql).includes('FROM discord_links') ? { rows } : { rows: [], rowCount: 0 },
   );
 }
+
+describe('promotion suggestions', () => {
+  const suggestion = { uuid: UUID, currentRank: 'Angler', reason: 'Activity' };
+
+  const mockSuggestionTarget = (rank: string) => {
+    mocks.query.mockImplementation(async (sql: string) =>
+      String(sql).includes('FROM discord_links')
+        ? { rows: [{ uuid: UUID, rank, ign: 'FromDatabase', in_guild: true }] }
+        : { rows: [], rowCount: 1 },
+    );
+  };
+  beforeEach(() => mockSuggestionTarget('Angler'));
+
+  it.each([[{}, 1, 'Swordfish'], [{ rankSteps: 2 }, 2, 'Hammerhead']] as const)(
+    'saves the chosen rank count for %j',
+    async (options, steps, newRank) => {
+      const response = await SUGGEST(request({ ...suggestion, ...options, ign: 'FromRequest' }));
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ newRank });
+      expect(mocks.query).toHaveBeenLastCalledWith(
+        expect.stringContaining('INSERT INTO promo_suggestions'),
+        [UUID, 'FromDatabase', 'Angler', '1', 'Queuer', 'Activity', steps],
+      );
+    },
+  );
+
+  it('rejects a rank change between picking and submitting', async () => {
+    const response = await SUGGEST(request({ ...suggestion, currentRank: 'Piranha', rankSteps: 2 }));
+    expect(response.status).toBe(409);
+    expect(mocks.query).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets Hammerhead staff suggest and queue a double promotion to Swordfish', async () => {
+    const currentRank = 'Piranha';
+    mockSuggestionTarget(currentRank);
+
+    const suggested = await SUGGEST(request({ ...suggestion, currentRank, rankSteps: 2 }));
+    expect(suggested.status).toBe(200);
+    const { newRank } = await suggested.json();
+    expect(newRank).toBe('Swordfish');
+
+    const queued = await BULK(request({ entries: [entry({ currentRank, newRank })] }));
+    expect(queued.status).toBe(200);
+    expect(inserts(mocks.clientQuery)[0][1].slice(2, 5)).toEqual(['Piranha', 'Swordfish', 'promote']);
+  });
+
+  it('returns the destination on the shared list for single and double suggestions', async () => {
+    mocks.query.mockImplementation(async (sql: string) => ({
+      rows: String(sql).includes('FROM promo_suggestions')
+        ? [1, 2].map(steps => ({ id: steps, current_rank: 'Angler', rank_steps: steps }))
+        : [],
+    }));
+    const response = await GET(new NextRequest('https://example.test/api/exec/promotions'));
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).promoSuggestions).toMatchObject([
+      { currentRank: 'Angler', rankSteps: 1, newRank: 'Swordfish' },
+      { currentRank: 'Angler', rankSteps: 2, newRank: 'Hammerhead' },
+    ]);
+  });
+});
 
 describe('players who left the guild', () => {
   const LEFT = '22222222-2222-4222-8222-222222222222';
