@@ -1,5 +1,6 @@
 import useSWR from 'swr';
 import { fetcher } from './fetcher';
+import type { PromotionRankSteps } from '@/lib/promotion-targets';
 
 export interface GuildMember {
   uuid: string;
@@ -34,6 +35,8 @@ export interface PromoSuggestion {
   uuid: string;
   ign: string;
   currentRank: string;
+  rankSteps: PromotionRankSteps;
+  newRank: string | null;
   suggestedByIgn: string;
   createdAt: string;
   discordId: string | null;
@@ -96,15 +99,15 @@ export function useExecPromotions() {
     mutate();
   };
 
-  const suggestPromotion = async (uuid: string, ign: string, currentRank: string, reason?: string) => {
+  const suggestPromotion = async (uuid: string, currentRank: string, rankSteps: PromotionRankSteps, reason?: string) => {
     const res = await fetch('/api/exec/promotions/suggest', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ uuid, ign, currentRank, reason: reason || undefined }),
+      body: JSON.stringify({ uuid, currentRank, rankSteps, reason }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to suggest promotion');
-    mutate();
+    await mutate();
     return data;
   };
 
