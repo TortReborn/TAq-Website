@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useRef, startTransition } from 'react';
 import { useExecGraidRaceData } from '@/hooks/useExecGraidLogs';
 import type { GraidRaceRaid, GraidRaceFilters } from '@/hooks/useExecGraidLogs';
 import { RAID_TYPE_COLORS, getRaidShort } from '@/lib/graid-log-constants';
@@ -164,7 +164,9 @@ export default function PlayerRaceChart({ dateFrom: parentDateFrom, dateTo: pare
     const loop = (now: number) => {
       const delta = now - last;
       last = now;
-      setAnimState(prev => {
+      // A per-frame update at default priority interrupts every navigation
+      // transition, so links stop working until the race ends.
+      startTransition(() => setAnimState(prev => {
         const advance = (delta / 1000) * speed; // fractional frames advanced
         let newT = prev.t + advance;
         let newIdx = prev.idx;
@@ -176,7 +178,7 @@ export default function PlayerRaceChart({ dateFrom: parentDateFrom, dateTo: pare
           return { idx: frames.length - 1, t: 0 };
         }
         return { idx: newIdx, t: newT };
-      });
+      }));
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
