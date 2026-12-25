@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useState } from 'react';
+import HammerheadNotes from '@/components/HammerheadNotes';
 import {
   taskSelector, type ApplicationQuestion, type FormContent, type FormType, type HammerheadForm, type SimpleForm,
 } from '@/lib/application-questions';
@@ -101,6 +102,8 @@ export default function FormPreview({ type, content, focus }: { type: FormType; 
         }}>
           {TITLES[type]}
         </div>
+
+        {hh && <HammerheadNotes compact />}
 
         {hh && (
           <div style={{ marginBottom: '1rem' }}>
