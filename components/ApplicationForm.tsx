@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import type { ApplicationQuestion } from '@/lib/application-questions';
+import { discordAvatarUrl } from '@/lib/discord-avatar';
 
 interface ApplicationFormProps {
   applicationType: 'guild' | 'community';
@@ -224,9 +225,7 @@ export default function ApplicationForm({ applicationType, questions, title }: A
     }
   };
 
-  const avatarUrl = user?.discord_avatar
-    ? `https://cdn.discordapp.com/avatars/${user.discord_id}/${user.discord_avatar}.png?size=64`
-    : `https://cdn.discordapp.com/embed/avatars/0.png`;
+  const avatarUrl = discordAvatarUrl(user);
 
   // Loading state
   if (formState === 'loading') {

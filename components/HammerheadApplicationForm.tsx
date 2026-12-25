@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { taskSelector } from '@/lib/application-questions';
 import type { ApplicationQuestion, HammerheadForm } from '@/lib/application-questions';
+import { discordAvatarUrl } from '@/lib/discord-avatar';
 import { RANK_HIERARCHY } from '@/lib/rank-constants';
 import { useViewAs } from '@/hooks/useViewAs';
 import HammerheadNotes from '@/components/HammerheadNotes';
@@ -235,9 +236,7 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
     }
   };
 
-  const avatarUrl = user?.discord_avatar
-    ? `https://cdn.discordapp.com/avatars/${user.discord_id}/${user.discord_avatar}.png?size=64`
-    : `https://cdn.discordapp.com/embed/avatars/0.png`;
+  const avatarUrl = discordAvatarUrl(user);
 
   // --- Render helpers ---
 
