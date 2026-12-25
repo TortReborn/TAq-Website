@@ -116,26 +116,17 @@ export default function SnipeLogForm({ meta }: Props) {
 
   const snipedHqSet = useMemo(() => new Set(meta.snipedHqs.map(h => h.toLowerCase())), [meta.snipedHqs]);
 
-  // Only show territories with 4+ connections (HQ-worthy)
-  const hqTerritories = useMemo(() =>
-    meta.territories.filter(t => (meta.routeCounts[t] || 0) >= 4),
-    [meta.territories, meta.routeCounts]
-  );
-
   const filteredTerritories = useMemo(() => {
-    const base = hqSearch
-      ? hqTerritories.filter(t => t.toLowerCase().includes(hqSearch.toLowerCase()))
-      : hqTerritories;
-    // Sort: sniped HQs first, then alphabetical
-    return base
-      .sort((a, b) => {
-        const aS = snipedHqSet.has(a.toLowerCase()) ? 0 : 1;
-        const bS = snipedHqSet.has(b.toLowerCase()) ? 0 : 1;
-        if (aS !== bS) return aS - bS;
-        return a.localeCompare(b);
-      })
+    const search = hqSearch.toLowerCase();
+    // Any territory can be an HQ, so rank the likely ones first instead of hiding the rest:
+    // sniped HQs, then 4+ connections, then everything else
+    const rank = (t: string) =>
+      snipedHqSet.has(t.toLowerCase()) ? 0 : (meta.routeCounts[t] || 0) >= 4 ? 1 : 2;
+    return meta.territories
+      .filter(t => t.toLowerCase().includes(search))
+      .sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
       .slice(0, 25);
-  }, [hqSearch, hqTerritories, snipedHqSet]);
+  }, [hqSearch, meta.territories, meta.routeCounts, snipedHqSet]);
 
   // Keep the keyboard-highlighted territory visible in the scrollable dropdown.
   // Clamp against the rendered options: the list can shrink while open.
@@ -385,7 +376,7 @@ export default function SnipeLogForm({ meta }: Props) {
                     onMouseDown={() => selectHq(t)}
                     onMouseEnter={() => setHqHighlight(i)}
                   >
-                    {t} <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>({meta.routeCounts[t]} routes)</span>
+                    {t} <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>({meta.routeCounts[t]} {meta.routeCounts[t] === 1 ? 'route' : 'routes'})</span>
                   </div>
                 );
               })}
