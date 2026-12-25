@@ -5,6 +5,7 @@ import { taskSelector } from '@/lib/application-questions';
 import type { ApplicationQuestion, HammerheadForm } from '@/lib/application-questions';
 import { RANK_HIERARCHY } from '@/lib/rank-constants';
 import { useViewAs } from '@/hooks/useViewAs';
+import HammerheadNotes from '@/components/HammerheadNotes';
 
 interface ExecUser {
   discord_id: string;
@@ -517,6 +518,8 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
           Hammerhead Application
         </h1>
       </div>
+
+      <HammerheadNotes />
 
       {/* Progress bar */}
       <div style={{ marginBottom: '2rem' }}>
