@@ -67,7 +67,7 @@ export default function AspectsTab() {
       <section style={card}>
         <h2 style={h2}>Recent distributions</h2>
         {data.recent.length === 0 ? <div style={muted}>None yet.</div> : (
-          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr><th style={th}>When</th><th style={th}>By</th><th style={th}>Aspects</th><th style={th}>Recipients</th></tr></thead>
             <tbody>{data.recent.map(d => {
               const owed = d.recipients.filter(r => r.source === 'uncollected');
@@ -83,7 +83,7 @@ export default function AspectsTab() {
                 </tr>
               );
             })}</tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
