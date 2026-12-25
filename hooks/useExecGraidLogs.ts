@@ -246,6 +246,10 @@ export function useExecGraidLogMutations() {
   return { deleteLog, createLogs };
 }
 
+// One shared empty list: a fresh [] per render re-runs the race chart's
+// frame-reset effect every render, looping until the tab locks navigation.
+const NO_RACE_RAIDS: GraidRaceRaid[] = [];
+
 export function useExecGraidRaceData(filters: GraidRaceFilters | null) {
   const key = filters
     ? buildQuery('/api/exec/guild-raids/race-data', {
@@ -262,7 +266,7 @@ export function useExecGraidRaceData(filters: GraidRaceFilters | null) {
   );
 
   return {
-    raids: data?.raids || [],
+    raids: data?.raids ?? NO_RACE_RAIDS,
     loading: isLoading,
     error,
     refresh: mutate,
