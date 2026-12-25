@@ -353,17 +353,19 @@ function EventTable({ events, showMember }: { events: Event[]; showMember: boole
     <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '0.4rem' }}>
       <tbody>{events.map(e => (
         <tr key={e.id}>
-          <td style={{ ...td, color: 'var(--text-muted)', width: '3rem' }}>{ago(e.created_at)}</td>
-          {showMember && <td style={td}>{e.ign ?? '?'}</td>}
-          <td style={td}>{e.action}{e.count ? ` ${e.count}` : ''} {e.kind ?? ''}</td>
-          <td style={{ ...td, color: 'var(--text-secondary)' }}>{e.actor_name ?? ''}</td>
-          <td style={{ ...td, color: 'var(--text-muted)' }}>
-            {e.note ?? ''}
-            {e.screenshots?.map((key, i) => (
-              <a key={key} href={`/api/exec/tomes/screenshots?key=${encodeURIComponent(key)}`} target="_blank" rel="noreferrer" style={{ marginRight: '0.4rem' }}>
-                Screenshot{e.screenshots.length > 1 ? ` ${i + 1}` : ''}
-              </a>
-            ))}
+          <td style={{ ...td, color: 'var(--text-muted)', width: '3rem', verticalAlign: 'top' }}>{ago(e.created_at)}</td>
+          {/* Details go under the action, not in more columns: the card is too narrow for them. */}
+          <td style={{ ...td, overflowWrap: 'anywhere' }}>
+            {showMember && <b>{e.ign ?? '?'} · </b>}
+            {e.action}{e.count ? ` ${e.count}` : ''} {e.kind ?? ''}
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+              {[e.actor_name && `by ${e.actor_name}`, e.note].filter(Boolean).join(' · ')}{' '}
+              {e.screenshots?.map((key, i) => (
+                <a key={key} href={`/api/exec/tomes/screenshots?key=${encodeURIComponent(key)}`} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginRight: '0.4rem' }}>
+                  Screenshot{e.screenshots.length > 1 ? ` ${i + 1}` : ''}
+                </a>
+              ))}
+            </div>
           </td>
         </tr>
       ))}</tbody>
