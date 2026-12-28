@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { checkRateLimit, incrementRateLimit, createRateLimitResponse } from './lib/rate-limit';
 
+// Login checks have their own budget, so a busy page can't use it up.
+const SESSION_PATHS = ['/api/auth/exec-session', '/api/wiki/session'];
+
 export function proxy(request: NextRequest) {
   // Only apply rate limiting to API routes
   if (request.nextUrl.pathname.startsWith('/api/')) {
@@ -10,14 +13,15 @@ export function proxy(request: NextRequest) {
       return NextResponse.next();
     }
     // Global rate limiting check (this runs before the specific endpoint rate limiting)
-    const rateLimitCheck = checkRateLimit(request);
+    const bucket = SESSION_PATHS.includes(request.nextUrl.pathname) ? 'session:' : '';
+    const rateLimitCheck = checkRateLimit(request, undefined, bucket);
     
     if (!rateLimitCheck.allowed) {
       return createRateLimitResponse(rateLimitCheck.resetTime);
     }
     
     // Increment global rate limit counter
-    incrementRateLimit(request);
+    incrementRateLimit(request, undefined, bucket);
     
     // Add rate limit headers to the response
     const response = NextResponse.next();

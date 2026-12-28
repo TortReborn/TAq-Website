@@ -3,14 +3,16 @@
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Suspense, useEffect } from 'react';
 import { useExecSession } from '@/hooks/useExecSession';
+import { safeRedirectPath } from '@/lib/safe-redirect';
+import SessionLoading from '@/components/SessionLoading';
 
 function LoginContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const { authenticated, isExec, loading } = useExecSession();
+  const { authenticated, isExec, loading, checkFailed } = useExecSession();
   const error = searchParams.get('error');
 
-  const redirect = searchParams.get('redirect');
+  const redirect = safeRedirectPath(searchParams.get('redirect'));
 
   useEffect(() => {
     if (!loading && authenticated) {
@@ -26,26 +28,7 @@ function LoginContent() {
     config: 'Sign-in is unavailable. Contact an admin.',
   };
 
-  if (loading || authenticated) {
-    return (
-      <main style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: 'calc(100vh - 80px)',
-      }}>
-        <div style={{
-          width: '40px',
-          height: '40px',
-          border: '3px solid var(--border-card)',
-          borderTop: '3px solid var(--color-ocean-400)',
-          borderRadius: '50%',
-          animation: 'spin 0.8s linear infinite',
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </main>
-    );
-  }
+  if (loading || authenticated) return <SessionLoading checkFailed={checkFailed} />;
 
   return (
     <main style={{

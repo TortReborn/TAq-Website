@@ -1,5 +1,6 @@
 import useSWR from 'swr';
 import { fetcher } from './fetcher';
+import { SESSION_CHECK_OPTIONS } from './sessionCheck';
 import { hidesChroniclerTools, useViewAs } from './useViewAs';
 
 /**
@@ -28,15 +29,10 @@ interface WikiSessionResponse {
 }
 
 export function useWikiSession() {
-  const { data, error, isLoading, mutate } = useSWR<WikiSessionResponse>(
+  const { data, error, mutate } = useSWR<WikiSessionResponse>(
     '/api/wiki/session',
     fetcher,
-    {
-      revalidateOnFocus: false,
-      refreshInterval: 5 * 60 * 1000,
-      dedupingInterval: 30000,
-      shouldRetryOnError: false,
-    },
+    SESSION_CHECK_OPTIONS,
   );
 
   // "View as" is a preview, and it only ever takes rights away. The server
@@ -58,7 +54,7 @@ export function useWikiSession() {
     imageBackend: data?.imageBackend ?? null,
     /** The real answer, ignoring any preview — for the toggle itself. */
     reallyChronicler: data?.user?.isChronicler ?? false,
-    loading: isLoading,
+    loading: data === undefined,
     error: error?.message ?? null,
     refresh: () => mutate(),
   };

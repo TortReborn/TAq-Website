@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 
 /**
  * Who may do what in the Chronicle.
@@ -11,69 +11,33 @@ import { NextRequest, NextResponse } from 'next/server';
  * guild-only, and nothing else in the suite would notice.
  */
 
-const SECRET = 'test-secret-for-wiki-auth';
-process.env.EXEC_SESSION_SECRET = SECRET;
-
 const chroniclers = new Set<string>();
 const links = new Map<string, { uuid: string; ign: string; rank: string }>();
 const roster = new Set<string>();
+let signedInAs: string | null = null;
 
 vi.mock('@/lib/db', () => ({ getPool: () => ({}) }));
 vi.mock('@/lib/wiki-db', () => ({
   isChronicler: async (_pool: unknown, id: string) => chroniclers.has(id),
 }));
-vi.mock('@/lib/exec-auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/exec-auth')>();
-  return {
-    ...actual,
-    checkDiscordLink: async (id: string) => {
-      const row = links.get(id);
-      if (!row) return { ok: false as const, reason: 'not_linked' as const, discord_id: id };
-      return {
-        ok: true as const,
-        ...row,
-        role: actual.EXEC_RANKS.includes(row.rank) ? ('exec' as const) : ('member' as const),
-      };
-    },
-    checkGuildMembership: async (uuid: string) => roster.has(uuid),
-  };
-});
+vi.mock('@/lib/web-session', () => ({
+  readSession: async () => {
+    if (!signedInAs) return null;
+    const link = links.get(signedInAs);
+    return {
+      account: { discord_id: signedInAs, discord_username: 'outsider', discord_avatar: '' },
+      member: link ? { linked: true, ...link, inGuild: roster.has(link.uuid) } : { linked: false },
+      upkeep: null,
+    };
+  },
+}));
 
-const { setExecSessionCookie } = await import('@/lib/exec-auth');
-const { setWikiSessionCookie, resolveWikiPrincipal } = await import('@/lib/wiki-auth');
+const { resolveWikiPrincipal } = await import('@/lib/wiki-auth');
 
-/** Mint a real signed cookie the same way the OAuth callback does. */
-function requestWith(mint: (res: NextResponse) => void): NextRequest {
-  const res = NextResponse.next();
-  mint(res);
-  const cookie = res.cookies
-    .getAll()
-    .map((c) => `${c.name}=${c.value}`)
-    .join('; ');
-  return new NextRequest('https://example.test/chronicle', { headers: { cookie } });
-}
-
-const wikiSessionFor = (discordId: string) =>
-  requestWith((res) =>
-    setWikiSessionCookie(res, {
-      discord_id: discordId,
-      discord_username: 'outsider',
-      discord_avatar: '',
-    }),
-  );
-
-const execSessionFor = (discordId: string, rank: string, uuid = 'uuid-1') =>
-  requestWith((res) =>
-    setExecSessionCookie(res, {
-      discord_id: discordId,
-      discord_username: 'member',
-      discord_avatar: '',
-      uuid,
-      ign: 'Someign',
-      rank,
-      role: 'member',
-    }),
-  );
+const principalFor = (discordId: string | null) => {
+  signedInAs = discordId;
+  return resolveWikiPrincipal(new NextRequest('https://example.test/chronicle'));
+};
 
 beforeEach(() => {
   chroniclers.clear();
@@ -83,19 +47,18 @@ beforeEach(() => {
 
 describe('resolveWikiPrincipal', () => {
   it('returns null for an anonymous visitor', async () => {
-    const req = new NextRequest('https://example.test/chronicle');
-    expect(await resolveWikiPrincipal(req)).toBeNull();
+    expect(await principalFor(null)).toBeNull();
   });
 
   it('admits a signed-in Discord account that is in neither discord_links nor the roster', async () => {
-    const p = await resolveWikiPrincipal(wikiSessionFor('900'));
+    const p = await principalFor('900');
     expect(p).not.toBeNull();
     expect(p!.discordId).toBe('900');
     expect(p!.isGuildMember).toBe(false);
   });
 
   it('gives that account no rights beyond suggesting', async () => {
-    const p = await resolveWikiPrincipal(wikiSessionFor('900'));
+    const p = await principalFor('900');
     expect(p!.canPublish).toBe(false);
     expect(p!.canReview).toBe(false);
     expect(p!.canManageChroniclers).toBe(false);
@@ -105,7 +68,7 @@ describe('resolveWikiPrincipal', () => {
 
   it('lets a chronicler outside the guild publish and review', async () => {
     chroniclers.add('900');
-    const p = await resolveWikiPrincipal(wikiSessionFor('900'));
+    const p = await principalFor('900');
     expect(p!.isChronicler).toBe(true);
     expect(p!.canPublish).toBe(true);
     expect(p!.canReview).toBe(true);
@@ -116,7 +79,7 @@ describe('resolveWikiPrincipal', () => {
   it('gives an exec the full set, and attributes them by in-game name', async () => {
     links.set('100', { uuid: 'uuid-1', ign: 'Thundderr', rank: 'Hydra' });
     roster.add('uuid-1');
-    const p = await resolveWikiPrincipal(execSessionFor('100', 'Hydra'));
+    const p = await principalFor('100');
     expect(p!.name).toBe('Thundderr');
     expect(p!.isExec).toBe(true);
     expect(p!.isGuildMember).toBe(true);
@@ -127,15 +90,15 @@ describe('resolveWikiPrincipal', () => {
   it('lets a rank-and-file guild member suggest but not publish', async () => {
     links.set('200', { uuid: 'uuid-2', ign: 'Minnow', rank: 'Starfish' });
     roster.add('uuid-2');
-    const p = await resolveWikiPrincipal(execSessionFor('200', 'Starfish', 'uuid-2'));
+    const p = await principalFor('200');
     expect(p!.isGuildMember).toBe(true);
     expect(p!.canPublish).toBe(false);
     expect(p!.canReview).toBe(false);
   });
 
   it('keeps someone who has left the guild able to suggest, without their old rank', async () => {
-    // Cookie says Hydra; discord_links and the roster no longer know them.
-    const p = await resolveWikiPrincipal(execSessionFor('100', 'Hydra'));
+    links.set('100', { uuid: 'uuid-1', ign: 'Thundderr', rank: 'Hydra' });
+    const p = await principalFor('100');
     expect(p).not.toBeNull();
     expect(p!.isExec).toBe(false);
     expect(p!.isGuildMember).toBe(false);
@@ -144,18 +107,9 @@ describe('resolveWikiPrincipal', () => {
 
   it('keeps a departed member their chronicler rights, which guild rank never granted', async () => {
     chroniclers.add('100');
-    const p = await resolveWikiPrincipal(execSessionFor('100', 'Hydra'));
+    const p = await principalFor('100');
     expect(p!.isChronicler).toBe(true);
     expect(p!.canPublish).toBe(true);
     expect(p!.isExec).toBe(false);
-  });
-
-  it('ignores a wiki cookie signed with the wrong secret', async () => {
-    const good = wikiSessionFor('900').cookies.get('chronicler_session')!.value;
-    const [payload] = good.split('.');
-    const req = new NextRequest('https://example.test/chronicle', {
-      headers: { cookie: `chronicler_session=${payload}.forgedsignature` },
-    });
-    expect(await resolveWikiPrincipal(req)).toBeNull();
   });
 });

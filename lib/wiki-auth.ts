@@ -26,105 +26,9 @@
  * with exec, so the trusted set can only be widened by the guild.
  */
 
-import { createHmac, timingSafeEqual } from 'crypto';
-import { NextRequest, NextResponse } from 'next/server';
-import { getExecSession } from '@/lib/exec-auth';
+import { NextRequest } from 'next/server';
 import { EXEC_RANKS } from '@/lib/exec-auth';
-
-/**
- * The wiki session cookie. Named for the chronicler role it was introduced
- * for, and left that way on purpose: renaming it would sign out every
- * contributor holding one. It now stands for any Discord account signed in to
- * the Chronicle, and carries no rank, so nothing outside the wiki trusts it.
- */
-const COOKIE_NAME = 'chronicler_session';
-const SESSION_TTL = 30 * 24 * 60 * 60; // 30 days — contributors edit sporadically
-
-/**
- * Reuses the exec session secret rather than introducing another env var to
- * provision. The cookie name differs, so the two can never be confused, and a
- * wiki cookie carries no rank for anything else to trust.
- */
-function getSecret(): string {
-  const secret = process.env.EXEC_SESSION_SECRET;
-  if (!secret) throw new Error('EXEC_SESSION_SECRET is not set');
-  return secret;
-}
-
-export interface WikiSessionData {
-  discord_id: string;
-  discord_username: string;
-  discord_avatar: string;
-  exp: number;
-}
-
-function sign(payload: string, secret: string): string {
-  return createHmac('sha256', secret).update(payload).digest('base64url');
-}
-
-export function setWikiSessionCookie(
-  response: NextResponse,
-  user: { discord_id: string; discord_username: string; discord_avatar: string },
-): void {
-  const data: WikiSessionData = {
-    discord_id: user.discord_id,
-    discord_username: user.discord_username,
-    discord_avatar: user.discord_avatar,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL,
-  };
-  const payloadB64 = Buffer.from(JSON.stringify(data)).toString('base64url');
-  response.cookies.set(COOKIE_NAME, `${payloadB64}.${sign(payloadB64, getSecret())}`, {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: SESSION_TTL,
-  });
-}
-
-export function clearWikiSessionCookie(response: NextResponse): void {
-  response.cookies.set(COOKIE_NAME, '', {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/',
-    maxAge: 0,
-  });
-}
-
-export function getWikiSession(request: NextRequest): WikiSessionData | null {
-  let secret: string;
-  try {
-    secret = getSecret();
-  } catch {
-    return null;
-  }
-  const cookie = request.cookies.get(COOKIE_NAME);
-  if (!cookie) return null;
-
-  const parts = cookie.value.split('.');
-  if (parts.length !== 2) return null;
-  const [payloadB64, providedSig] = parts;
-
-  try {
-    const expected = Buffer.from(sign(payloadB64, secret));
-    const provided = Buffer.from(providedSig);
-    if (expected.length !== provided.length) return null;
-    if (!timingSafeEqual(expected, provided)) return null;
-
-    const data: WikiSessionData = JSON.parse(
-      Buffer.from(payloadB64, 'base64url').toString('utf-8'),
-    );
-    if (Date.now() / 1000 > data.exp) return null;
-    return data;
-  } catch {
-    return null;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// The principal
-// ---------------------------------------------------------------------------
+import { readSession } from '@/lib/web-session';
 
 export interface WikiPrincipal {
   discordId: string;
@@ -151,78 +55,39 @@ export interface WikiPrincipal {
  * reviewing are the `canPublish` / `canReview` flags, which only exec and
  * chronicler ever set. Returns null only for anonymous visitors.
  *
- * A guild session is preferred when both cookies are present, because it
- * carries an in-game name worth attributing edits to; the chronicler table is
- * consulted either way, so a guild member can also hold the role.
  */
 export async function resolveWikiPrincipal(request: NextRequest): Promise<WikiPrincipal | null> {
   const { getPool } = await import('@/lib/db');
   const { isChronicler } = await import('@/lib/wiki-db');
 
-  const execSession = getExecSession(request);
-  if (execSession) {
-    const { checkDiscordLink, checkGuildMembership } = await import('@/lib/exec-auth');
-    const [link, inGuild, chronicler] = await Promise.all([
-      checkDiscordLink(execSession.discord_id),
-      checkGuildMembership(execSession.uuid),
-      isChronicler(getPool(), execSession.discord_id),
-    ]);
-    if (link.ok && inGuild) {
-      const isExec = EXEC_RANKS.includes(link.rank);
-      return {
-        discordId: execSession.discord_id,
-        name: link.ign || execSession.discord_username,
-        isExec,
-        isChronicler: chronicler,
-        isGuildMember: true,
-        canPublish: isExec || chronicler,
-        canReview: isExec || chronicler,
-        canManageChroniclers: isExec,
-      };
-    }
-    // Someone who has since left the guild, or whose link was removed. Their
-    // rank is gone and with it everything it granted; what remains is a Discord
-    // account that is signed in, which is enough to suggest — plus a chronicler
-    // role if they hold one, which guild membership never governed.
-    return {
-      discordId: execSession.discord_id,
-      name: execSession.ign || execSession.discord_username,
-      isExec: false,
-      isChronicler: chronicler,
-      isGuildMember: false,
-      canPublish: chronicler,
-      canReview: chronicler,
-      canManageChroniclers: false,
-    };
-  }
+  const session = await readSession(request);
+  if (!session) return null;
 
-  const wikiSession = getWikiSession(request);
-  if (wikiSession) {
-    // Re-checked on every request, so revoking a chronicler takes effect at
-    // once rather than whenever their 30-day cookie happens to expire.
-    const chronicler = await isChronicler(getPool(), wikiSession.discord_id);
-    return {
-      discordId: wikiSession.discord_id,
-      name: wikiSession.discord_username,
-      isExec: false,
-      isChronicler: chronicler,
-      isGuildMember: false,
-      canPublish: chronicler,
-      canReview: chronicler,
-      canManageChroniclers: false,
-    };
-  }
-
-  return null;
+  const { account, member } = session;
+  const chronicler = await isChronicler(getPool(), account.discord_id);
+  // Outside the guild a rank grants nothing. What remains is a signed-in Discord
+  // account, which is enough to suggest, plus the chronicler role if they hold it.
+  const isGuildMember = member.linked && member.inGuild;
+  const isExec = isGuildMember && EXEC_RANKS.includes(member.rank ?? '');
+  return {
+    discordId: account.discord_id,
+    name: (member.linked && member.ign) || account.discord_username,
+    isExec,
+    isChronicler: chronicler,
+    isGuildMember,
+    canPublish: isExec || chronicler,
+    canReview: isExec || chronicler,
+    canManageChroniclers: isExec,
+  };
 }
 
 /**
  * The same question, asked from a server component.
  *
  * Route handlers get a `NextRequest`; pages under `app/` do not, they get the
- * `cookies()` store. Both session readers touch the request only through
- * `request.cookies.get(name)`, and the store exposes exactly that method, so a
- * two-field shim spares us a second copy of the cookie-verifying logic — which
+ * `cookies()` store. The session reader touches the request only through
+ * `request.cookies.get` and `.has`, and the store exposes both, so a small
+ * shim spares us a second copy of the cookie-verifying logic — which
  * is the part that must not drift between the two paths.
  *
  * Used for read-gating pages (see lib/wiki-redaction.ts). Anything that writes
@@ -231,7 +96,7 @@ export async function resolveWikiPrincipal(request: NextRequest): Promise<WikiPr
 export async function resolveWikiPrincipalFromCookies(): Promise<WikiPrincipal | null> {
   const { cookies } = await import('next/headers');
   const store = await cookies();
-  const shim = { cookies: { get: (name: string) => store.get(name) } } as unknown as NextRequest;
+  const shim = { cookies: { get: (name: string) => store.get(name), has: (name: string) => store.has(name) } } as unknown as NextRequest;
   return resolveWikiPrincipal(shim);
 }
 
