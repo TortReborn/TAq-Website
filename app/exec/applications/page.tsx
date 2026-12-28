@@ -67,6 +67,7 @@ export default function ExecApplicationsPage() {
         }),
       };
     }, false);
+    kickList.refresh();
   };
 
   // Hammerhead vote/decision handlers
@@ -394,7 +395,7 @@ export default function ExecApplicationsPage() {
             lastUpdated={kickList.lastUpdated}
             lastUpdatedBy={kickList.lastUpdatedBy}
             loading={kickList.loading}
-            memberCount={kickList.memberCount}
+            openSlots={kickList.openSlots}
             pendingJoins={kickList.pendingJoins}
             onRemove={kickList.removeFromKickList}
             onChangeTier={kickList.changeTier}

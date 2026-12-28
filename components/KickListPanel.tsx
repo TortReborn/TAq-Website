@@ -26,7 +26,7 @@ interface KickListPanelProps {
   lastUpdatedBy: string | null;
   loading: boolean;
   members?: { username: string; uuid: string; discordRank: string }[];
-  memberCount?: number;
+  openSlots: number | null;
   pendingJoins?: number;
   onAdd?: (uuid: string, ign: string, tier: number) => void;
   onRemove: (uuid: string) => void;
@@ -39,7 +39,7 @@ export default function KickListPanel({
   lastUpdatedBy,
   loading,
   members,
-  memberCount: memberCountProp,
+  openSlots,
   pendingJoins = 0,
   onAdd,
   onRemove,
@@ -87,17 +87,16 @@ export default function KickListPanel({
           marginTop: '0.25rem',
         }}>
           {(() => {
-            const count = members ? members.length : memberCountProp;
-            if (!count) return null;
-            const effectiveCount = count + pendingJoins;
-            const openSlots = 150 - effectiveCount;
+            if (openSlots === null) return null;
             return (
               <div style={{ marginBottom: '0.15rem' }}>
                 <span style={{
                   color: openSlots <= 0 ? '#ef4444' : openSlots <= 5 ? '#f59e0b' : 'var(--text-secondary)',
                   fontWeight: openSlots <= 5 ? '600' : '400',
                 }}>
-                  {openSlots} open slot{openSlots !== 1 ? 's' : ''}
+                  {openSlots < 0
+                    ? `No open slots, ${-openSlots} over`
+                    : `${openSlots} open slot${openSlots !== 1 ? 's' : ''}`}
                 </span>
                 {pendingJoins > 0 && (
                   <span style={{ color: 'var(--text-secondary)' }}>
