@@ -13,7 +13,7 @@ interface KickListData {
   entries: KickListEntry[];
   lastUpdated: string | null;
   lastUpdatedBy: string | null;
-  memberCount: number;
+  openSlots: number | null;
   pendingJoins: number;
 }
 
@@ -59,7 +59,7 @@ export function useKickList() {
     entries: data?.entries ?? [],
     lastUpdated: data?.lastUpdated ?? null,
     lastUpdatedBy: data?.lastUpdatedBy ?? null,
-    memberCount: data?.memberCount ?? 0,
+    openSlots: data?.openSlots ?? null,
     pendingJoins: data?.pendingJoins ?? 0,
     loading: isLoading,
     error: error?.message ?? null,

@@ -15,16 +15,17 @@ beforeEach(() => {
   mocks.session.mockResolvedValue({ ign: 'Manager' });
   mocks.query.mockImplementation(async (sql: string) => {
     if (sql.includes('SELECT uuid::text FROM guild_roster')) return { rows: [{ uuid: UUID }] };
+    if (sql.includes('COUNT(*)::int AS count FROM guild_roster')) return { rows: [{ count: 150 }] };
     if (sql.includes('SELECT uuid, ign, tier')) return { rows: [{ uuid: UUID, ign: 'Member', tier: 1, added_by: 'Manager', created_at: new Date() }] };
     return { rows: [] };
   });
 });
 
 describe('active kick list membership', () => {
-  it('uses the reconciled roster for cleanup and member counts', async () => {
+  it('uses the reconciled roster for cleanup and counts open slots from everyone on it', async () => {
     const response = await GET(request());
     const data = await response.json();
-    expect(data.memberCount).toBe(1);
+    expect(data.openSlots).toBe(-2);
     expect(data.pendingJoins).toBe(2);
     expect(data.entries[0]).toMatchObject({ uuid: UUID, tier: 1 });
     expect(mocks.query.mock.calls.some(([sql]) => sql.includes('DELETE FROM kick_list k') && sql.includes('guild_roster'))).toBe(true);

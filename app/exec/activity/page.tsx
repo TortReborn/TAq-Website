@@ -301,7 +301,7 @@ export default function ExecActivityPage() {
             lastUpdatedBy={kickList.lastUpdatedBy}
             loading={kickList.loading}
             members={data.members}
-            memberCount={kickList.memberCount}
+            openSlots={kickList.openSlots}
             pendingJoins={kickList.pendingJoins}
             onAdd={kickList.addToKickList}
             onRemove={kickList.removeFromKickList}
