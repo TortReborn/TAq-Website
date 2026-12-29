@@ -1,5 +1,6 @@
 import useSWR from 'swr';
 import { fetcher } from './fetcher';
+import { SESSION_CHECK_OPTIONS } from './sessionCheck';
 
 interface ExecUser {
   discord_id: string;
@@ -17,16 +18,10 @@ interface ExecSessionResponse {
 }
 
 export function useExecSession() {
-  const { data, error, isLoading, mutate } = useSWR<ExecSessionResponse>(
+  const { data, error, mutate } = useSWR<ExecSessionResponse>(
     '/api/auth/exec-session',
     fetcher,
-    {
-      revalidateOnFocus: false,
-      refreshInterval: 5 * 60 * 1000, // recheck every 5 minutes
-      dedupingInterval: 30000,
-      // Don't throw on 401 - treat it as unauthenticated
-      shouldRetryOnError: false,
-    }
+    SESSION_CHECK_OPTIONS,
   );
 
   return {
@@ -34,7 +29,9 @@ export function useExecSession() {
     authenticated: data?.authenticated ?? false,
     role: (data?.user?.role as 'exec' | 'member') ?? null,
     isExec: data?.user?.role === 'exec',
-    loading: isLoading,
+    // Loading until there is an answer, so a failed check never sends anyone to log in.
+    loading: data === undefined,
+    checkFailed: data === undefined && error !== undefined,
     error: error?.message ?? null,
     refresh: () => mutate(),
   };

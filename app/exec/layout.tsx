@@ -11,6 +11,8 @@ import OnboardingTour from '@/components/OnboardingTour';
 import OnboardingTrigger from '@/components/OnboardingTrigger';
 import { useOnboardingTour } from '@/hooks/useOnboardingTour';
 import { logoutAndRedirect } from '@/lib/logout-client';
+import { loginPathFromHere } from '@/lib/login-path';
+import SessionLoading from '@/components/SessionLoading';
 
 // Auth-required pages (login and unauthorized are public)
 const PUBLIC_PATHS = ['/exec/login', '/exec/unauthorized'];
@@ -18,7 +20,7 @@ const PUBLIC_PATHS = ['/exec/login', '/exec/unauthorized'];
 export default function ExecLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, authenticated, isExec, loading } = useExecSession();
+  const { user, authenticated, isExec, loading, checkFailed } = useExecSession();
 
   const isPublicPage = PUBLIC_PATHS.includes(pathname);
   const tour = useOnboardingTour(authenticated && isExec && pathname === '/exec');
@@ -27,7 +29,7 @@ export default function ExecLayout({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     if (!loading && !isPublicPage) {
       if (!authenticated) {
-        router.push('/login');
+        router.push(loginPathFromHere());
       } else if (!isExec) {
         router.push('/profile');
       }
@@ -39,27 +41,7 @@ export default function ExecLayout({ children }: { children: React.ReactNode }) 
     return <>{children}</>;
   }
 
-  // Loading state
-  if (loading) {
-    return (
-      <main style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: 'calc(100vh - 80px)',
-      }}>
-        <div style={{
-          width: '40px',
-          height: '40px',
-          border: '3px solid var(--border-card)',
-          borderTop: '3px solid var(--color-ocean-400)',
-          borderRadius: '50%',
-          animation: 'spin 0.8s linear infinite',
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </main>
-    );
-  }
+  if (loading) return <SessionLoading checkFailed={checkFailed} />;
 
   // Not authenticated or not exec - redirect will happen via useEffect
   if (!authenticated || !isExec) {

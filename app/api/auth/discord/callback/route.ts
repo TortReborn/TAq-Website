@@ -3,11 +3,10 @@ import {
   exchangeCodeForToken,
   getDiscordUser,
   checkDiscordLink,
-  setExecSessionCookie,
   getBaseUrl,
   safeRedirectPath,
 } from '@/lib/exec-auth';
-import { setWikiSessionCookie } from '@/lib/wiki-auth';
+import { createSession } from '@/lib/web-session';
 import { canEnterChronicle } from '@/lib/chronicle-gate';
 import { isChronicler } from '@/lib/wiki-db';
 import { getPool } from '@/lib/db';
@@ -50,13 +49,14 @@ export async function GET(request: NextRequest) {
     const avatarUrl = discordUser.avatar
       ? `https://cdn.discordapp.com/avatars/${discordUser.id}/${discordUser.avatar}.png`
       : `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(discordUser.id) >> 22n) % 6}.png`;
+    const account = { discord_id: discordUser.id, discord_username: discordUser.username, discord_avatar: avatarUrl };
 
     if (!linkCheck.ok) {
       // Not a guild member. The rest of the site stays shut to them, but the
       // Chronicle is deliberately open to people outside the guild — anyone
       // signed in with Discord may suggest an edit, and a chronicler may
-      // publish. So mint the wiki-only session either way; it carries no rank,
-      // so it unlocks nothing beyond /chronicle.
+      // publish. So sign them in either way; the session carries no rank, so it
+      // unlocks nothing beyond /chronicle.
       const storedRedirect = safeRedirectPath(request.cookies.get('oauth_redirect')?.value);
       const chronicler = await isChronicler(getPool(), discordUser.id);
       const params = new URLSearchParams({ reason: linkCheck.reason, discord_id: linkCheck.discord_id, discord_name: discordUser.username });
@@ -78,11 +78,7 @@ export async function GET(request: NextRequest) {
       }
 
       const response = NextResponse.redirect(new URL(target, baseUrl));
-      setWikiSessionCookie(response, {
-        discord_id: discordUser.id,
-        discord_username: discordUser.username,
-        discord_avatar: avatarUrl,
-      });
+      await createSession(request, response, account);
       response.cookies.set('oauth_state', '', { maxAge: 0, path: '/' });
       response.cookies.set('oauth_redirect', '', { maxAge: 0, path: '/' });
       return response;
@@ -93,15 +89,7 @@ export async function GET(request: NextRequest) {
     const storedRedirect = safeRedirectPath(request.cookies.get('oauth_redirect')?.value);
     const redirectPath = storedRedirect || (linkCheck.role === 'exec' ? '/exec' : '/profile');
     const response = NextResponse.redirect(new URL(redirectPath, baseUrl));
-    setExecSessionCookie(response, {
-      discord_id: discordUser.id,
-      discord_username: discordUser.username,
-      discord_avatar: avatarUrl,
-      uuid: linkCheck.uuid,
-      ign: linkCheck.ign,
-      rank: linkCheck.rank,
-      role: linkCheck.role,
-    });
+    await createSession(request, response, account);
 
     // Track login for analytics (fire-and-forget)
     getPool().query(

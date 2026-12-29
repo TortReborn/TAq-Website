@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
-import { getExecSession } from '@/lib/exec-auth';
+import { requireGuildSession } from '@/lib/exec-auth';
 import { checkRateLimit, incrementRateLimit, createRateLimitResponse } from '@/lib/rate-limit';
 import { clientIp, consumeSharedRateLimit } from '@/lib/shared-rate-limit';
 
@@ -109,7 +109,7 @@ export async function POST(request: NextRequest) {
     return createRateLimitResponse(shared.resetTime, SHARED_LIMIT_PER_MINUTE);
   }
 
-  const session = getExecSession(request);
+  const session = await requireGuildSession(request);
   const who: Identity = session
     ? { discord_id: session.discord_id, ign: session.ign }
     : { discord_id: null, ign: null };

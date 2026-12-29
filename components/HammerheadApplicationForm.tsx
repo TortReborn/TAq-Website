@@ -1,5 +1,6 @@
 "use client";
 
+import SessionLoading from '@/components/SessionLoading';
 import { useState, useEffect, useCallback } from 'react';
 import { taskSelector } from '@/lib/application-questions';
 import type { ApplicationQuestion, HammerheadForm } from '@/lib/application-questions';
@@ -34,6 +35,7 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
   const viewAs = useViewAs();
   const isPreviewMode = viewAs === 'angler';
   const [formState, setFormState] = useState<FormState>('loading');
+  const [checkFailed, setCheckFailed] = useState(false);
   const [user, setUser] = useState<ExecUser | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
@@ -44,9 +46,11 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
 
   // Authenticate on mount
   useEffect(() => {
+    let retry: ReturnType<typeof setTimeout> | undefined;
     async function authenticate() {
       try {
         const res = await fetch('/api/auth/exec-session');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         if (data.authenticated && data.user) {
           const u = data.user as ExecUser;
@@ -83,12 +87,18 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
           setFormState('form');
           return;
         }
-      } catch { /* fall through */ }
+      } catch {
+        // Couldn't check, which is not the same as signed out.
+        setCheckFailed(true);
+        retry = setTimeout(authenticate, 5000);
+        return;
+      }
 
       setFormState('unauthenticated');
     }
 
     authenticate();
+    return () => clearTimeout(retry);
   }, [isPreviewMode]);
 
   const validateField = useCallback((question: ApplicationQuestion, value: string | string[] | undefined): string => {
@@ -363,21 +373,7 @@ export default function HammerheadApplicationForm({ form }: { form: HammerheadFo
 
   // --- State screens ---
 
-  if (formState === 'loading') {
-    return (
-      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '400px' }}>
-        <div style={{
-          width: '40px',
-          height: '40px',
-          border: '3px solid var(--border-color)',
-          borderTopColor: '#396aff',
-          borderRadius: '50%',
-          animation: 'spin 0.8s linear infinite',
-        }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </div>
-    );
-  }
+  if (formState === 'loading') return <SessionLoading checkFailed={checkFailed} />;
 
   if (formState === 'unauthenticated') {
     return (

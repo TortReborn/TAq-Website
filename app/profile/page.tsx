@@ -8,7 +8,9 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState, useCallback } from 'react';
 import { getDifficultyColor, ROLE_COLORS } from '@/lib/snipe-constants';
 import { formatLePayout, formatPoints } from '@/lib/currency';
-import { logoutAndRedirect } from '@/lib/logout-client';
+import { logoutAndRedirect, logoutEverywhere } from '@/lib/logout-client';
+import { loginPathFromHere } from '@/lib/login-path';
+import SessionLoading from '@/components/SessionLoading';
 import BackgroundShopModal from '@/components/BackgroundShopModal';
 import UniformModal from '@/components/UniformModal';
 
@@ -43,7 +45,7 @@ function daysSince(dateStr: string | null): number | null {
 // --- Main component ---
 
 export default function ProfilePage() {
-  const { authenticated, loading: authLoading } = useExecSession();
+  const { authenticated, loading: authLoading, checkFailed } = useExecSession();
   const { data, loading, error, mutate: mutateProfile } = useProfileData();
   const { eventData, loading: graidLoading } = useGraidEvent();
   const { stats: snipeStats, loading: snipeLoading } = useProfileSnipeStats();
@@ -58,10 +60,11 @@ export default function ProfilePage() {
   const [periodLoading, setPeriodLoading] = useState(false);
   const [shopOpen, setShopOpen] = useState(false);
   const [uniformOpen, setUniformOpen] = useState(false);
+  const [logoutError, setLogoutError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !authenticated) {
-      router.push('/login');
+      router.push(loginPathFromHere());
     }
   }, [authLoading, authenticated, router]);
 
@@ -124,14 +127,7 @@ export default function ProfilePage() {
     }
   }, [daysInput]);
 
-  if (authLoading || loading) {
-    return (
-      <main style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 'calc(100vh - 80px)' }}>
-        <div style={{ width: '40px', height: '40px', border: '3px solid var(--border-card)', borderTop: '3px solid var(--color-ocean-400)', borderRadius: '50%', animation: 'spin 0.8s linear infinite' }} />
-        <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      </main>
-    );
-  }
+  if (authLoading || loading) return <SessionLoading checkFailed={checkFailed} />;
 
   if (!authenticated) return null;
 
@@ -763,6 +759,27 @@ export default function ProfilePage() {
         >
           Logout
         </a>
+        <button
+          type="button"
+          onClick={() => {
+            setLogoutError(null);
+            logoutEverywhere().catch((err: Error) => setLogoutError(err.message));
+          }}
+          style={{
+            marginLeft: '0.75rem',
+            background: 'none',
+            cursor: 'pointer',
+            color: 'var(--text-secondary)',
+            fontSize: '0.8rem',
+            padding: '0.5rem 1rem',
+            borderRadius: '0.5rem',
+            border: '1px solid var(--border-card)',
+            fontFamily: "'MinecraftFont', monospace",
+          }}
+        >
+          Log out everywhere
+        </button>
+        {logoutError && <p role="alert" style={{ color: '#ef4444', fontSize: '0.85rem' }}>{logoutError}</p>}
       </div>
 
       <BackgroundShopModal isOpen={shopOpen} onClose={() => setShopOpen(false)} onBackgroundChange={refreshCard} />

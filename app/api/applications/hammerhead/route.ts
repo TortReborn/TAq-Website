@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPool } from '@/lib/db';
-import { getExecSession, checkDiscordLink } from '@/lib/exec-auth';
+import { memberCheckFromLookup } from '@/lib/exec-auth';
+import { readSession } from '@/lib/web-session';
 import { checkAnswers, questionSnapshot } from '@/lib/application-questions';
 import { getLiveForm } from '@/lib/application-forms-db';
 import { RANK_HIERARCHY } from '@/lib/rank-constants';
@@ -19,8 +20,7 @@ export async function POST(request: NextRequest) {
   }
   incrementRateLimit(request, 'hammerhead-application');
 
-  // Verify exec session
-  const session = getExecSession(request);
+  const session = await readSession(request);
   if (!session) {
     return NextResponse.json(
       { error: 'You must be logged in to submit a Hammerhead application.' },
@@ -28,8 +28,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Re-verify rank from database
-  const linkCheck = await checkDiscordLink(session.discord_id);
+  const linkCheck = memberCheckFromLookup(session.account.discord_id, session.member);
   if (!linkCheck.ok) {
     return NextResponse.json(
       { error: 'Your account is not linked to a guild member.' },
@@ -81,7 +80,7 @@ export async function POST(request: NextRequest) {
       `SELECT submitted_at FROM applications
        WHERE discord_id = $1 AND application_type = 'hammerhead'
        ORDER BY submitted_at DESC LIMIT 1`,
-      [session.discord_id]
+      [session.account.discord_id]
     );
 
     if (cooldownResult.rows.length > 0) {
@@ -112,9 +111,9 @@ export async function POST(request: NextRequest) {
          RETURNING id, submitted_at`,
         [
           'hammerhead',
-          session.discord_id,
-          session.discord_username,
-          session.discord_avatar,
+          session.account.discord_id,
+          session.account.discord_username,
+          session.account.discord_avatar,
           JSON.stringify(sanitizedAnswers),
           JSON.stringify(snapshot),
         ]

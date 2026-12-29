@@ -42,7 +42,8 @@ export function getRateLimitKey(request: NextRequest): string {
   return forwarded ? forwarded.split(',')[0].trim() : request.headers.get('x-real-ip') || 'unknown';
 }
 
-export function checkRateLimit(request: NextRequest, endpoint?: string): { allowed: boolean; remainingRequests: number; resetTime: number } {
+/** `bucket` counts separately from the client's general budget. */
+export function checkRateLimit(request: NextRequest, endpoint?: string, bucket = ''): { allowed: boolean; remainingRequests: number; resetTime: number } {
   if (rateLimitDisabled()) {
     return {
       allowed: true,
@@ -51,7 +52,7 @@ export function checkRateLimit(request: NextRequest, endpoint?: string): { allow
     };
   }
 
-  const key = getRateLimitKey(request);
+  const key = bucket + getRateLimitKey(request);
   const now = Date.now();
 
   // Get or create rate limit data for this key
@@ -95,12 +96,12 @@ export function checkRateLimit(request: NextRequest, endpoint?: string): { allow
   };
 }
 
-export function incrementRateLimit(request: NextRequest, endpoint?: string): void {
+export function incrementRateLimit(request: NextRequest, endpoint?: string, bucket = ''): void {
   if (rateLimitDisabled()) {
     return;
   }
 
-  const key = getRateLimitKey(request);
+  const key = bucket + getRateLimitKey(request);
   const rateLimitData = requestCounts.get(key);
 
   if (rateLimitData) {
